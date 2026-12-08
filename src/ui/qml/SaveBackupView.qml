@@ -1,277 +1,450 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as NativeDialogs
+import QtCore
 
 Rectangle {
     id: root
-    color: "#11151b"
-    implicitWidth: 600
-    implicitHeight: 450
-    radius: 12
-    border.color: "#00ffee30"
+
+    implicitWidth: 640
+    implicitHeight: content.implicitHeight + 48
+    radius: 16
+    color: "#0b1118"
     border.width: 1
+    border.color: "#172533"
 
     property string saveDirPath: ""
     property string backupDestinationPath: ""
+    property string pendingRestorePath: ""
 
-    function refreshAutoSaveConfiguration() {
-        saveBackupManager.configureAutoSave(saveDirPath, backupDestinationPath)
-        saveBackupManager.autoSaveIntervalSeconds = intervalSpinBox.value
-        saveBackupManager.autoSaveEnabled = autoSaveSwitch.checked && saveDirPath.length > 0 && backupDestinationPath.length > 0
+    readonly property bool isFa: typeof trManager !== "undefined" && trManager !== null
+                                 && trManager.currentLanguage === "fa"
+    readonly property bool pathsReady: saveDirPath.trim().length > 0 && backupDestinationPath.trim().length > 0
+
+    // Persian layout flows right-to-left.
+    LayoutMirroring.enabled: isFa
+    LayoutMirroring.childrenInherit: true
+
+    function t(en, fa) { return isFa ? fa : en }
+
+    // QUrl (from the folder dialog) -> plain local path.
+    function toLocalPath(u) {
+        var s = u.toString()
+        if (s.indexOf("file://") !== 0)
+            return s
+        s = s.substring(7)
+        if (/^\/[A-Za-z]:/.test(s))
+            s = s.substring(1)
+        else if (s.charAt(0) !== "/")
+            s = "//" + s
+        try { s = decodeURIComponent(s) } catch (e) { }
+        return s
+    }
+
+    function setStatus(kind, message) {
+        statusText.text = message
+        statusText.color = kind === "ok" ? "#38d996"
+                         : kind === "warn" ? "#f5a524"
+                         : kind === "error" ? "#ff5f70"
+                         : "#8fb4c4"
+    }
+
+    function normalizePaths() {
+        saveDirPath = saveDirPath.trim()
+        backupDestinationPath = backupDestinationPath.trim()
+    }
+
+    // Returns true when both paths are present, otherwise explains what is missing.
+    function requirePaths() {
+        normalizePaths()
+        if (pathsReady)
+            return true
+        setStatus("warn", t("Status: Enter both save and backup paths",
+                            "وضعیت: مسیر سیو و مقصد بکاپ را وارد کنید"))
+        return false
+    }
+
+    function applyConfiguration() {
+        normalizePaths()
+        store.saveDir = saveDirPath
+        store.backupDir = backupDestinationPath
+        store.interval = intervalSpinBox.value
+        store.autoSave = autoSaveSwitch.checked
+
+        if (typeof saveBackupManager === "undefined" || saveBackupManager === null)
+            return
+        if (pathsReady) {
+            saveBackupManager.configureAutoSave(saveDirPath, backupDestinationPath)
+            saveBackupManager.autoSaveIntervalSeconds = intervalSpinBox.value
+        }
+        saveBackupManager.autoSaveEnabled = autoSaveSwitch.checked && pathsReady
+    }
+
+    // Remember the settings between launches (QSettings, keyed by org/app name).
+    Settings {
+        id: store
+        category: "SaveBackup"
+        property string saveDir: ""
+        property string backupDir: ""
+        property int interval: 30
+        property bool autoSave: false
+    }
+
+    Component.onCompleted: {
+        saveDirPath = store.saveDir
+        backupDestinationPath = store.backupDir
+        intervalSpinBox.value = Math.min(3600, Math.max(5, store.interval))
+        autoSaveSwitch.checked = store.autoSave && pathsReady
+        if (pathsReady)
+            applyConfiguration()
     }
 
     Connections {
-        target: saveBackupManager
+        target: typeof saveBackupManager !== "undefined" ? saveBackupManager : null
         function onBackupCompleted(success, message) {
-            statusText.text = message
-            statusText.color = success ? "#00ffee" : "#ef4444"
+            root.setStatus(success ? "ok" : "error", message)
         }
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 20
-        spacing: 20
+    // ------------------------------------------------------------- pickers --
 
-        // Header & Language Switcher
+    NativeDialogs.FolderDialog {
+        id: saveFolderDialog
+        title: root.t("Choose the game's save folder", "پوشه سیو بازی را انتخاب کنید")
+        onAccepted: {
+            root.saveDirPath = root.toLocalPath(selectedFolder)
+            root.applyConfiguration()
+        }
+    }
+
+    NativeDialogs.FolderDialog {
+        id: backupFolderDialog
+        title: root.t("Choose where backups are stored", "مقصد ذخیره بکاپ را انتخاب کنید")
+        onAccepted: {
+            root.backupDestinationPath = root.toLocalPath(selectedFolder)
+            root.applyConfiguration()
+        }
+    }
+
+    // Restoring overwrites the save folder, so always ask first.
+    EnterpriseDialog {
+        id: restoreConfirm
+        onConfirmed: {
+            root.setStatus("info", root.t("Status: Restoring backup...", "وضعیت: در حال بازگردانی بکاپ..."))
+            saveBackupManager.restoreBackup(root.pendingRestorePath, root.saveDirPath)
+        }
+    }
+
+    // ------------------------------------------------------------- content --
+
+    ColumnLayout {
+        id: content
+        anchors.fill: parent
+        anchors.margins: 24
+        spacing: 18
+
+        // Header + language toggle
         RowLayout {
             Layout.fillWidth: true
-            
+            spacing: 12
+
+            Rectangle {
+                Layout.preferredWidth: 4
+                Layout.preferredHeight: 22
+                radius: 2
+                color: "#00e5ff"
+            }
+
             Text {
-                text: "💾 " + (trManager.currentLanguage === "fa" ? "پشتیبان‌گیری و ذخیره خودکار سیو" : "Save Backup & Auto-Save")
-                color: "#00ffee"
+                Layout.fillWidth: true
+                text: root.t("Save Backup & Auto-Save", "پشتیبان‌گیری و ذخیره خودکار سیو")
+                color: "#eef5fa"
                 font.pixelSize: 18
                 font.bold: true
-                renderType: Text.NativeRendering
+                elide: Text.ElideRight
             }
 
-            Item { Layout.fillWidth: true }
-
-            // Language Toggle Button
-            Button {
-                text: trManager.currentLanguage === "en" ? "FA / فارسی" : "EN / English"
-                background: Rectangle {
-                    color: "#00ffee20"
-                    border.color: "#00ffee"
-                    border.width: 1
-                    radius: 8
-                }
-                contentItem: Text {
-                    text: parent.text
-                    color: "#00ffee"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font.bold: true
-                }
-                onClicked: {
-                    trManager.currentLanguage = (trManager.currentLanguage === "en") ? "fa" : "en"
-                }
+            VoButton {
+                text: root.isFa ? "EN / English" : "FA / فارسی"
+                onClicked: trManager.currentLanguage = root.isFa ? "en" : "fa"
             }
         }
 
-        // Divider
         Rectangle {
             Layout.fillWidth: true
-            height: 1
-            color: "#00ffee20"
+            Layout.preferredHeight: 1
+            color: "#14202c"
         }
 
-        // Settings Form Layout
-        GridLayout {
-            columns: 2
+        // Auto-save switch
+        RowLayout {
             Layout.fillWidth: true
-            rowSpacing: 15
-            columnSpacing: 15
+            spacing: 12
 
-            // Auto Save Switch Label
-            Text {
-                text: trManager.currentLanguage === "fa" ? "فعال‌سازی ذخیره خودکار لحظه‌ای:" : "Enable Real-Time Auto-Save:"
-                color: "#00ffee80"
-                font.pixelSize: 14
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text {
+                    Layout.fillWidth: true
+                    text: root.t("Enable real-time auto-save", "فعال‌سازی ذخیره خودکار لحظه‌ای")
+                    color: "#d9e4ec"
+                    font.pixelSize: 13
+                    font.bold: true
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: root.t("Backs up your saves in the background at the interval below.",
+                                 "سیوها را در بازه زمانی زیر در پس‌زمینه بکاپ می‌گیرد.")
+                    color: "#62788c"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
             }
 
-            // Custom Switch
             Switch {
                 id: autoSaveSwitch
                 checked: false
-                onCheckedChanged: {
-                    root.refreshAutoSaveConfiguration()
-                    statusText.color = "#00ffee"
-                    statusText.text = checked
-                        ? (trManager.currentLanguage === "fa" ? "وضعیت: ذخیره خودکار فعال شد" : "Status: Auto-save enabled")
-                        : (trManager.currentLanguage === "fa" ? "وضعیت: ذخیره خودکار غیرفعال شد" : "Status: Auto-save disabled")
+                onToggled: {
+                    if (checked && !root.pathsReady) {
+                        checked = false
+                        root.setStatus("warn", root.t("Status: Set both folders before enabling auto-save",
+                                                      "وضعیت: قبل از فعال‌سازی، هر دو مسیر را تعیین کنید"))
+                        return
+                    }
+                    root.applyConfiguration()
+                    root.setStatus(checked ? "ok" : "info",
+                                   checked ? root.t("Status: Auto-save enabled", "وضعیت: ذخیره خودکار فعال شد")
+                                           : root.t("Status: Auto-save disabled", "وضعیت: ذخیره خودکار غیرفعال شد"))
                 }
                 indicator: Rectangle {
                     implicitWidth: 48
-                    implicitHeight: 24
+                    implicitHeight: 26
                     x: autoSaveSwitch.leftPadding
-                    y: parent.height / 2 - height / 2
-                    radius: 12
-                    color: autoSaveSwitch.checked ? "#00ffee" : "#1a222d"
-                    border.color: "#00ffee"
-                    border.width: 1
+                    y: (autoSaveSwitch.height - height) / 2
+                    radius: 13
+                    color: autoSaveSwitch.checked ? "#00e5ff" : "#1a222d"
+                    border.color: autoSaveSwitch.checked ? "#00e5ff" : "#2a3a4a"
 
                     Rectangle {
-                        x: autoSaveSwitch.checked ? parent.width - width - 2 : 2
-                        y: 2
+                        y: 3
+                        x: autoSaveSwitch.checked ? parent.width - width - 3 : 3
                         width: 20
                         height: 20
                         radius: 10
-                        color: autoSaveSwitch.checked ? "#11151b" : "#00ffee80"
+                        color: autoSaveSwitch.checked ? "#041015" : "#7f93a7"
+                        Behavior on x { NumberAnimation { duration: 120 } }
                     }
                 }
             }
+        }
 
-            // Interval Label
+        // Interval
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
             Text {
-                text: trManager.currentLanguage === "fa" ? "بازه زمانی (ثانیه):" : "Interval (Seconds):"
-                color: "#00ffee80"
-                font.pixelSize: 14
+                Layout.fillWidth: true
+                text: root.t("Interval (seconds)", "بازه زمانی (ثانیه)")
+                color: "#d9e4ec"
+                font.pixelSize: 13
+                font.bold: true
             }
 
-            // Interval SpinBox
             SpinBox {
                 id: intervalSpinBox
                 from: 5
                 to: 3600
                 value: 30
+                stepSize: 5
                 editable: true
-                Layout.preferredWidth: 120
-                onValueModified: root.refreshAutoSaveConfiguration()
+                Layout.preferredWidth: 140
+                palette.text: "#eaf2f8"
+                palette.base: "#080c12"
+                palette.mid: "#1b2735"
+                palette.button: "#101a24"
+                palette.buttonText: "#00e5ff"
+                palette.window: "#0b1118"
+                onValueModified: root.applyConfiguration()
             }
+        }
+
+        // Save folder
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
 
             Text {
-                text: trManager.currentLanguage === "fa" ? "مسیر سیو بازی:" : "Save Folder:"
-                color: "#00ffee80"
-                font.pixelSize: 14
+                text: root.t("Save folder", "مسیر سیو بازی")
+                color: "#8da2b5"
+                font.pixelSize: 12
             }
 
-            TextField {
+            RowLayout {
                 Layout.fillWidth: true
-                placeholderText: trManager.currentLanguage === "fa" ? "مثال: /home/user/Game/Saves" : "Example: /home/user/Game/Saves"
-                text: root.saveDirPath
-                color: "#f8fafc"
-                placeholderTextColor: "#64748b"
-                onEditingFinished: {
-                    root.saveDirPath = text.trim()
-                    root.refreshAutoSaveConfiguration()
+                spacing: 8
+
+                VoField {
+                    Layout.fillWidth: true
+                    placeholderText: root.t("e.g. C:\\Users\\you\\Documents\\My Games\\Saves",
+                                            "مثال: C:\\Users\\you\\Documents\\My Games\\Saves")
+                    text: root.saveDirPath
+                    onEditingFinished: {
+                        root.saveDirPath = text.trim()
+                        root.applyConfiguration()
+                    }
                 }
-            }
 
-            Text {
-                text: trManager.currentLanguage === "fa" ? "مقصد بکاپ:" : "Backup Destination:"
-                color: "#00ffee80"
-                font.pixelSize: 14
-            }
-
-            TextField {
-                Layout.fillWidth: true
-                placeholderText: trManager.currentLanguage === "fa" ? "مثال: /home/user/VoidOneBackups" : "Example: /home/user/VoidOneBackups"
-                text: root.backupDestinationPath
-                color: "#f8fafc"
-                placeholderTextColor: "#64748b"
-                onEditingFinished: {
-                    root.backupDestinationPath = text.trim()
-                    root.refreshAutoSaveConfiguration()
+                VoButton {
+                    text: root.t("Browse…", "انتخاب…")
+                    onClicked: saveFolderDialog.open()
                 }
             }
         }
 
-        Item { Layout.fillHeight: true }
+        // Backup destination
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
 
-        // Action Status / Message Box
+            Text {
+                text: root.t("Backup destination", "مقصد بکاپ")
+                color: "#8da2b5"
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                VoField {
+                    Layout.fillWidth: true
+                    placeholderText: root.t("e.g. D:\\VoidOneBackups", "مثال: D:\\VoidOneBackups")
+                    text: root.backupDestinationPath
+                    onEditingFinished: {
+                        root.backupDestinationPath = text.trim()
+                        root.applyConfiguration()
+                    }
+                }
+
+                VoButton {
+                    text: root.t("Browse…", "انتخاب…")
+                    onClicked: backupFolderDialog.open()
+                }
+            }
+        }
+
+        // Status line
         Rectangle {
             Layout.fillWidth: true
-            height: 40
-            color: "#0a0d12"
-            border.color: "#00ffee30"
-            radius: 8
+            Layout.preferredHeight: Math.max(40, statusText.implicitHeight + 20)
+            radius: 10
+            color: "#080c12"
+            border.color: "#172533"
 
             Text {
                 id: statusText
-                anchors.centerIn: parent
-                text: trManager.currentLanguage === "fa" ? "وضعیت: آماده برای پایش و پشتیبان‌گیری..." : "Status: Ready for backup monitoring..."
-                color: "#00ffee"
+                anchors.fill: parent
+                anchors.margins: 10
+                text: root.t("Status: Ready for backup monitoring...", "وضعیت: آماده برای پایش و پشتیبان‌گیری...")
+                color: "#8fb4c4"
                 font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
             }
         }
 
-        // Manual Backup Action Buttons
+        // Manual actions
         RowLayout {
             Layout.fillWidth: true
-            spacing: 15
+            spacing: 12
 
-            Button {
+            VoButton {
                 Layout.fillWidth: true
-                height: 40
-                background: Rectangle {
-                    color: parent.pressed ? "#00cccc" : "#00ffee20"
-                    border.color: "#00ffee"
-                    radius: 8
-                }
-                contentItem: Text {
-                    text: trManager.currentLanguage === "fa" ? "ایجاد بکاپ الان" : "Create Backup Now"
-                    color: "#00ffee"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font.bold: true
-                }
+                primary: true
+                text: root.t("Create Backup Now", "ایجاد بکاپ الان")
                 onClicked: {
-                    root.saveDirPath = root.saveDirPath.trim()
-                    root.backupDestinationPath = root.backupDestinationPath.trim()
-
-                    if (root.saveDirPath.length === 0 || root.backupDestinationPath.length === 0) {
-                        statusText.color = "#f59e0b"
-                        statusText.text = trManager.currentLanguage === "fa"
-                            ? "وضعیت: مسیر سیو و مقصد بکاپ را وارد کنید"
-                            : "Status: Enter both save and backup paths"
+                    if (!root.requirePaths())
                         return
-                    }
-
+                    root.applyConfiguration()
+                    root.setStatus("info", root.t("Status: Creating backup...", "وضعیت: در حال ایجاد بکاپ..."))
                     saveBackupManager.createBackup(root.saveDirPath, root.backupDestinationPath)
                 }
             }
 
-            Button {
+            VoButton {
                 Layout.fillWidth: true
-                height: 40
-                background: Rectangle {
-                    color: "transparent"
-                    border.color: "#00ffee50"
-                    radius: 8
-                }
-                contentItem: Text {
-                    text: trManager.currentLanguage === "fa" ? "بازگردانی بکاپ" : "Restore Backup"
-                    color: "#00ffee80"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
+                text: root.t("Restore Latest Backup", "بازگردانی آخرین بکاپ")
                 onClicked: {
-                    root.saveDirPath = root.saveDirPath.trim()
-                    root.backupDestinationPath = root.backupDestinationPath.trim()
+                    if (!root.requirePaths())
+                        return
 
-                    if (root.saveDirPath.length === 0 || root.backupDestinationPath.length === 0) {
-                        statusText.color = "#f59e0b"
-                        statusText.text = trManager.currentLanguage === "fa"
-                            ? "وضعیت: مسیر سیو و مقصد بکاپ را وارد کنید"
-                            : "Status: Enter both save and backup paths"
+                    var latest = saveBackupManager.latestBackupPath(root.backupDestinationPath)
+                    if (!latest || latest.length === 0) {
+                        root.setStatus("error", root.t("Status: No backups found", "وضعیت: هیچ بکاپی یافت نشد"))
                         return
                     }
 
-                    var latestPath = saveBackupManager.latestBackupPath(root.backupDestinationPath)
-                    if (latestPath.length === 0) {
-                        statusText.color = "#ef4444"
-                        statusText.text = trManager.currentLanguage === "fa"
-                            ? "وضعیت: هیچ بکاپی یافت نشد"
-                            : "Status: No backups found"
-                        return
-                    }
-
-                    statusText.text = trManager.currentLanguage === "fa" ? "وضعیت: در حال بازگردانی بکاپ..." : "Status: Restoring backup..."
-                    statusText.color = "#00ffee"
-                    saveBackupManager.restoreBackup(latestPath, root.saveDirPath)
+                    root.pendingRestorePath = latest
+                    restoreConfirm.openDialog(
+                        root.t("Restore this backup?", "این بکاپ بازگردانی شود؟"),
+                        root.t("Your current save files in\n%1\nwill be overwritten with:\n%2",
+                               "فایل‌های سیو فعلی شما در\n%1\nبا این بکاپ جایگزین می‌شوند:\n%2")
+                            .arg(root.saveDirPath).arg(latest),
+                        root.t("Restore", "بازگردانی"), true)
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------- inline components --
+
+    component VoButton: Button {
+        id: vb
+        property bool primary: false
+        hoverEnabled: true
+        implicitHeight: 40
+        leftPadding: 18
+        rightPadding: 18
+        font.pixelSize: 12
+        font.bold: true
+
+        background: Rectangle {
+            radius: 10
+            color: !vb.enabled ? "#141f2a"
+                 : vb.primary ? (vb.down ? "#00b8ce" : (vb.hovered ? "#19eaff" : "#00e5ff"))
+                              : (vb.down ? "#16222e" : (vb.hovered ? "#14202c" : "#101a24"))
+            border.color: vb.primary ? "transparent" : (vb.hovered && vb.enabled ? "#00e5ff55" : "#263a4c")
+        }
+        contentItem: Text {
+            text: vb.text
+            font: vb.font
+            color: !vb.enabled ? "#4a5c6e" : (vb.primary ? "#041015" : "#e9f2f8")
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+    }
+
+    component VoField: TextField {
+        id: vf
+        implicitHeight: 40
+        leftPadding: 12
+        rightPadding: 12
+        color: "#eaf2f8"
+        placeholderTextColor: "#506277"
+        selectionColor: "#00e5ff55"
+        selectedTextColor: "#ffffff"
+        selectByMouse: true
+        font.pixelSize: 12
+        verticalAlignment: TextInput.AlignVCenter
+        background: Rectangle {
+            radius: 11
+            color: "#080c12"
+            border.color: vf.activeFocus ? "#00e5ff88" : "#1b2735"
         }
     }
 }

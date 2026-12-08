@@ -9,7 +9,20 @@ Rectangle {
 
     property bool compact: false
     property string currentPage: "home"
+    property string profileName: qsTr("Local player")
+    property string profileStatus: qsTr("Offline mode")
     signal pageChanged(string page)
+
+    readonly property string profileInitials: {
+        var parts = profileName.trim().split(/\s+/)
+        var out = ""
+        for (var i = 0; i < parts.length && out.length < 2; ++i)
+            if (parts[i].length > 0)
+                out += parts[i].charAt(0).toUpperCase()
+        return out.length > 0 ? out : "?"
+    }
+
+    readonly property string iconBase: "qrc:/qt/qml/VoidOne.App/assets/icons/"
 
     ColumnLayout {
         anchors.fill: parent
@@ -17,15 +30,16 @@ Rectangle {
         anchors.bottomMargin: 16
         spacing: 14
 
+        // ---- brand ----
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: compact ? 18 : 20
-            Layout.rightMargin: compact ? 18 : 16
+            Layout.leftMargin: root.compact ? 19 : 20
+            Layout.rightMargin: root.compact ? 19 : 16
             spacing: 10
 
             Rectangle {
-                width: 40
-                height: 40
+                Layout.preferredWidth: 40
+                Layout.preferredHeight: 40
                 radius: 12
                 color: "#00e5ff12"
                 border.color: "#00e5ff38"
@@ -40,7 +54,7 @@ Rectangle {
             }
 
             ColumnLayout {
-                visible: !compact
+                visible: !root.compact
                 Layout.fillWidth: true
                 spacing: 1
                 Text {
@@ -64,18 +78,21 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            height: 1
+            Layout.preferredHeight: 1
             color: "#162432"
         }
 
+        // ---- navigation ----
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
 
             SidebarButton {
                 Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
                 compact: root.compact
-                iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/home.svg"
+                iconSource: root.iconBase + "home.svg"
                 voLabel: qsTr("Home")
                 voSelected: root.currentPage === "home"
                 onClicked: root.pageChanged("home")
@@ -83,8 +100,10 @@ Rectangle {
 
             SidebarButton {
                 Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
                 compact: root.compact
-                iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/library.svg"
+                iconSource: root.iconBase + "library.svg"
                 voLabel: qsTr("Library")
                 voSelected: root.currentPage === "library"
                 onClicked: root.pageChanged("library")
@@ -92,8 +111,10 @@ Rectangle {
 
             SidebarButton {
                 Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
                 compact: root.compact
-                iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/activity.svg"
+                iconSource: root.iconBase + "activity.svg"
                 voLabel: qsTr("Activity")
                 voSelected: root.currentPage === "activity"
                 onClicked: root.pageChanged("activity")
@@ -106,41 +127,45 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            height: 1
+            Layout.preferredHeight: 1
             color: "#162432"
         }
 
         SidebarButton {
             Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
             compact: root.compact
-            iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/settings.svg"
+            iconSource: root.iconBase + "settings.svg"
             voLabel: qsTr("Settings")
             voSelected: root.currentPage === "settings"
             onClicked: root.pageChanged("settings")
         }
 
+        // ---- profile ----
         Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            implicitHeight: compact ? 52 : 66
+            Layout.preferredHeight: root.compact ? 52 : 66
             radius: 13
             color: "#0d151e"
             border.color: "#172635"
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: compact ? 8 : 11
+                anchors.margins: root.compact ? 8 : 11
                 spacing: 9
 
                 Rectangle {
-                    width: 32
-                    height: 32
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    Layout.alignment: Qt.AlignVCenter
                     radius: 16
                     color: "#00e5ff12"
                     Text {
                         anchors.centerIn: parent
-                        text: "MK"
+                        text: root.profileInitials
                         color: "#00e5ff"
                         font.pixelSize: 9
                         font.bold: true
@@ -148,19 +173,24 @@ Rectangle {
                 }
 
                 ColumnLayout {
-                    visible: !compact
+                    visible: !root.compact
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: 1
                     Text {
-                        text: qsTr("Local player")
+                        Layout.fillWidth: true
+                        text: root.profileName
                         color: "#d9e4ec"
                         font.pixelSize: 10
                         font.bold: true
+                        elide: Text.ElideRight
                     }
                     Text {
-                        text: qsTr("Offline mode")
+                        Layout.fillWidth: true
+                        text: root.profileStatus
                         color: "#4e6578"
                         font.pixelSize: 9
+                        elide: Text.ElideRight
                     }
                 }
             }

@@ -5,16 +5,16 @@
 ****************************************************************************/
 
 import QtQuick
-import QtQuick.Window
-import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Effects
+import QtQuick.Layouts
 
-Window {
+// ApplicationWindow (not a bare Window): popups, dialogs and tooltips need its
+// overlay layer and palette to render and theme correctly.
+ApplicationWindow {
     id: root
 
-    width: Screen.desktopAvailableWidth * 0.86
-    height: Screen.desktopAvailableHeight * 0.86
+    width: Math.round(Screen.desktopAvailableWidth * 0.86)
+    height: Math.round(Screen.desktopAvailableHeight * 0.86)
     minimumWidth: 1040
     minimumHeight: 700
     visible: true
@@ -23,490 +23,563 @@ Window {
 
     property string currentPage: "home"
     property bool sidebarCompact: false
+    property bool scanning: false
+    property bool toastError: false
+
+    readonly property var pageOrder: ["home", "library", "activity", "settings"]
+    readonly property bool hasModel: typeof gameModel !== "undefined" && gameModel !== null
+    readonly property int gameCount: hasModel ? gameModel.count : 0
 
     QtObject {
         id: theme
-        property color background: "#070a0f"
-        property color sidebar: "#0a0f16"
-        property color surface: "#0d141d"
-        property color surface2: "#111b26"
-        property color surface3: "#152331"
-        property color cyan: "#00e5ff"
-        property color cyanSoft: "#00e5ff18"
-        property color cyanLine: "#00e5ff42"
-        property color text: "#eef5fa"
-        property color muted: "#74889c"
-        property color dim: "#415365"
-        property color success: "#38d996"
+        readonly property color background: "#070a0f"
+        readonly property color surface3: "#152331"
+        readonly property color cyan: "#00e5ff"
+        readonly property color cyanSoft: "#00e5ff18"
+        readonly property color cyanLine: "#00e5ff42"
+        readonly property color text: "#eef5fa"
+        readonly property color muted: "#74889c"
+        readonly property color dim: "#415365"
+        readonly property color success: "#38d996"
+        readonly property color danger: "#ff5f70"
     }
 
-    function text(key, fallback) {
-        if (typeof trManager !== "undefined" && trManager !== null && typeof trManager.getText === "function") {
-            var value = trManager.getText(key)
-            return value && value.length ? value : fallback
-        }
-        return fallback
+    // Unstyled controls (SpinBox, TabButton, scroll bars, tooltips...) inherit this.
+    palette {
+        window: "#070a0f"
+        windowText: "#eef5fa"
+        base: "#0b1118"
+        text: "#eef5fa"
+        button: "#101a24"
+        buttonText: "#eef5fa"
+        highlight: "#00e5ff"
+        highlightedText: "#041015"
+        mid: "#1b2735"
+        dark: "#0a0f16"
+        light: "#26394a"
+        toolTipBase: "#101a24"
+        toolTipText: "#eef5fa"
     }
 
-    function showNotification(message, isError) {
-        toast.text = message
-        toastAccent.color = isError ? "#ff5f70" : theme.cyan
-        toastAnimation.restart()
-    }
-
-    Rectangle {
-        anchors.fill: parent
+    background: Rectangle {
         color: theme.background
 
         // Ambient platform lighting
         Rectangle {
-            width: 520
-            height: 520
+            width: 520; height: 520; radius: 260
             x: parent.width - 310
             y: -290
-            radius: 260
             color: "#00e5ff08"
-            opacity: 0.9
+        }
+        Rectangle {
+            width: 420; height: 420; radius: 210
+            x: -250
+            y: parent.height - 120
+            color: "#2478ff06"
+        }
+    }
+
+    // ------------------------------------------------------------ helpers --
+
+    function showNotification(message, isError) {
+        toastError = isError === true
+        toast.text = message
+        toastAnimation.restart()
+    }
+
+    function launchGame(path) {
+        if (!hasModel || !path || path.length === 0)
+            return
+        var ok = gameModel.launchGame(path)
+        if (ok === false)
+            showNotification(qsTr("Could not launch this game."), true)
+        else
+            showNotification(qsTr("Launching game..."), false)
+    }
+
+    function startSteamScan() {
+        if (scanning)
+            return
+        scanning = true
+        scanWatchdog.restart()
+        steamScanner.startAsyncScan()
+        showNotification(qsTr("Scanning installed Steam games..."), false)
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        onActivated: searchInput.forceActiveFocus()
+    }
+
+    Shortcut {
+        sequence: StandardKey.New
+        onActivated: addGameDialog.open()
+    }
+
+    // Safety net: never leave the Scan button disabled forever.
+    Timer {
+        id: scanWatchdog
+        interval: 120000
+        onTriggered: root.scanning = false
+    }
+
+    Component.onCompleted: {
+        x = Screen.virtualX + Math.round((Screen.desktopAvailableWidth - width) / 2)
+        y = Screen.virtualY + Math.round((Screen.desktopAvailableHeight - height) / 2)
+        showNotification(qsTr("VoidOne is ready."), false)
+    }
+
+    // -------------------------------------------------------------- layout --
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Sidebar {
+            id: sidebar
+            Layout.fillHeight: true
+            Layout.preferredWidth: root.sidebarCompact ? 78 : 218
+            compact: root.sidebarCompact
+            currentPage: root.currentPage
+            onPageChanged: function(page) { root.currentPage = page }
         }
 
         Rectangle {
-            width: 420
-            height: 420
-            x: -250
-            y: parent.height - 120
-            radius: 210
-            color: "#2478ff06"
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            color: "#182635"
         }
 
-        RowLayout {
-            anchors.fill: parent
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             spacing: 0
 
-            Sidebar {
-                id: sidebar
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.sidebarCompact ? 78 : 218
-                compact: root.sidebarCompact
-                currentPage: root.currentPage
-                onPageChanged: function(page) { root.currentPage = page }
-            }
-
+            // ---------------------------------------------- command bar --
             Rectangle {
-                Layout.fillHeight: true
-                width: 1
-                color: "#182635"
-            }
-
-            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 0
+                Layout.preferredHeight: 68
+                color: "#080c12cc"
 
-                // Command bar
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 68
-                    color: "#080c12cc"
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 24
+                    anchors.rightMargin: 22
+                    spacing: 14
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 24
-                        anchors.rightMargin: 22
-                        spacing: 14
-
-                        ToolButton {
-                            text: root.sidebarCompact ? "»" : "«"
-                            onClicked: root.sidebarCompact = !root.sidebarCompact
-                            background: Rectangle {
-                                radius: 9
-                                color: parent.hovered ? "#13202c" : "transparent"
-                            }
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.muted
-                                font.pixelSize: 17
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
+                    ToolButton {
+                        id: collapseButton
+                        text: root.sidebarCompact ? "»" : "«"
+                        onClicked: root.sidebarCompact = !root.sidebarCompact
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: root.sidebarCompact ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
+                        background: Rectangle {
+                            radius: 9
+                            color: collapseButton.hovered ? "#13202c" : "transparent"
                         }
-
-                        Rectangle {
-                            Layout.preferredWidth: 300
-                            Layout.preferredHeight: 38
-                            radius: 10
-                            color: "#0b1118"
-                            border.color: searchInput.activeFocus ? theme.cyanLine : "#172533"
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 11
-                                anchors.rightMargin: 11
-                                spacing: 8
-
-                                Text {
-                                    text: "⌕"
-                                    color: theme.dim
-                                    font.pixelSize: 19
-                                }
-
-                                TextField {
-                                    id: searchInput
-                                    Layout.fillWidth: true
-                                    placeholderText: qsTr("Search your games...")
-                                    color: theme.text
-                                    placeholderTextColor: theme.dim
-                                    background: Item {}
-                                    font.pixelSize: 12
-                                    selectByMouse: true
-                                    onTextChanged: {
-                                        if (typeof gameModel !== "undefined" && gameModel !== null)
-                                            gameModel.filter(text)
-                                    }
-                                }
-                            }
+                        contentItem: Text {
+                            text: collapseButton.text
+                            color: theme.muted
+                            font.pixelSize: 17
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
+                    }
 
-                        Item { Layout.fillWidth: true }
+                    Rectangle {
+                        Layout.preferredWidth: 320
+                        Layout.preferredHeight: 38
+                        radius: 10
+                        color: "#0b1118"
+                        border.color: searchInput.activeFocus ? theme.cyanLine : "#172533"
 
-                        Rectangle {
-                            Layout.preferredHeight: 36
-                            Layout.preferredWidth: 100
-                            radius: 10
-                            color: "#0c141c"
-                            border.color: "#172533"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 11
+                            anchors.rightMargin: 8
+                            spacing: 8
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 7
-                                Rectangle {
-                                    width: 7
-                                    height: 7
-                                    radius: 4
-                                    color: theme.success
-                                    SequentialAnimation on opacity {
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.25; duration: 900 }
-                                        NumberAnimation { to: 1; duration: 900 }
-                                    }
-                                }
-                                Text {
-                                    text: qsTr("LOCAL")
-                                    color: theme.muted
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            width: 36
-                            height: 36
-                            radius: 18
-                            color: theme.cyanSoft
-                            border.color: theme.cyanLine
                             Text {
-                                anchors.centerIn: parent
-                                text: "V"
-                                color: theme.cyan
-                                font.bold: true
+                                text: "⌕"
+                                color: theme.dim
+                                font.pixelSize: 19
+                            }
+
+                            TextField {
+                                id: searchInput
+                                Layout.fillWidth: true
+                                placeholderText: qsTr("Search your games...  (Ctrl+F)")
+                                color: theme.text
+                                placeholderTextColor: theme.dim
+                                selectionColor: "#00e5ff55"
+                                background: Item {}
+                                font.pixelSize: 12
+                                selectByMouse: true
+                                onTextChanged: {
+                                    if (root.hasModel)
+                                        gameModel.filter(text)
+                                    if (text.length > 0 && root.currentPage === "home")
+                                        root.currentPage = "library"
+                                }
+                                Keys.onEscapePressed: text = ""
+                            }
+
+                            ToolButton {
+                                id: clearButton
+                                visible: searchInput.text.length > 0
+                                implicitWidth: 24
+                                implicitHeight: 24
+                                onClicked: searchInput.text = ""
+                                background: Rectangle {
+                                    radius: 12
+                                    color: clearButton.hovered ? "#16222e" : "transparent"
+                                }
+                                contentItem: Text {
+                                    text: "×"
+                                    color: theme.muted
+                                    font.pixelSize: 16
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
                             }
                         }
                     }
-                }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 1
-                    color: "#14202c"
-                }
+                    Item { Layout.fillWidth: true }
 
-                StackLayout {
-                    id: pages
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    currentIndex: root.currentPage === "home" ? 0 :
-                                  root.currentPage === "library" ? 1 :
-                                  root.currentPage === "activity" ? 2 : 3
+                    Rectangle {
+                        Layout.preferredHeight: 36
+                        Layout.preferredWidth: 100
+                        radius: 10
+                        color: "#0c141c"
+                        border.color: "#172533"
 
-                    // HOME
-                    Flickable {
-                        contentWidth: width
-                        contentHeight: homeColumn.implicitHeight + 48
-                        clip: true
-
-                        ColumnLayout {
-                            id: homeColumn
-                            width: parent.width
-                            anchors.top: parent.top
-                            anchors.topMargin: 30
-                            anchors.leftMargin: 34
-                            anchors.rightMargin: 34
-                            spacing: 24
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Text {
-                                        text: qsTr("Your games. Your hardware. Your rules.")
-                                        color: theme.text
-                                        font.pixelSize: 29
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        text: qsTr("A local-first gaming platform that puts your library back in your hands.")
-                                        color: theme.muted
-                                        font.pixelSize: 13
-                                    }
-                                }
-
-                                Button {
-                                    implicitWidth: 150
-                                    implicitHeight: 44
-                                    text: qsTr("＋  Add Game")
-                                    onClicked: addGameDialog.open()
-                                    background: Rectangle {
-                                        radius: 12
-                                        color: parent.pressed ? "#00b9cf" : theme.cyan
-                                    }
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: "#041015"
-                                        font.bold: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                }
-                            }
-
-                            // Hero
+                        RowLayout {
+                            anchors.centerIn: parent
+                            spacing: 7
                             Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 220
-                                radius: 22
-                                color: "#0d151e"
-                                border.color: "#1b2b3b"
-                                clip: true
-
-                                Rectangle {
-                                    width: 460
-                                    height: 460
-                                    x: parent.width - 250
-                                    y: -210
-                                    radius: 230
-                                    color: "#00e5ff0c"
-                                }
-
-                                Rectangle {
-                                    width: 2
-                                    height: parent.height - 48
-                                    x: 38
-                                    y: 24
-                                    color: theme.cyan
-                                }
-
-                                ColumnLayout {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 68
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width * 0.58
-                                    spacing: 12
-
-                                    Text {
-                                        text: qsTr("WELCOME BACK")
-                                        color: theme.cyan
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.letterSpacing: 2
-                                    }
-
-                                    Text {
-                                        text: gameModel && gameModel.count > 0 ? qsTr("Ready to play.") : qsTr("Build your library.")
-                                        color: theme.text
-                                        font.pixelSize: 31
-                                        font.bold: true
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: gameModel && gameModel.count > 0
-                                              ? qsTr("Pick a game and launch it directly from VoidOne.")
-                                              : qsTr("Scan your PC or point VoidOne at a game's folder or executable.")
-                                        color: theme.muted
-                                        font.pixelSize: 13
-                                        wrapMode: Text.WordWrap
-                                    }
-
-                                    RowLayout {
-                                        spacing: 10
-                                        Button {
-                                            text: qsTr("Open Library")
-                                            onClicked: root.currentPage = "library"
-                                            background: Rectangle {
-                                                radius: 9
-                                                color: theme.surface3
-                                                border.color: "#26394a"
-                                            }
-                                            contentItem: Text {
-                                                text: parent.text
-                                                color: theme.text
-                                                font.bold: true
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
-                                            }
-                                        }
-                                        Text {
-                                            text: qsTr("LOCAL • PRIVATE • YOURS")
-                                            color: theme.dim
-                                            font.pixelSize: 9
-                                            font.bold: true
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 42
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "V"
-                                    color: "#00e5ff10"
-                                    font.pixelSize: 150
-                                    font.bold: true
+                                Layout.preferredWidth: 7
+                                Layout.preferredHeight: 7
+                                radius: 4
+                                color: theme.success
+                                SequentialAnimation on opacity {
+                                    loops: Animation.Infinite
+                                    NumberAnimation { to: 0.25; duration: 900 }
+                                    NumberAnimation { to: 1; duration: 900 }
                                 }
                             }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 14
-
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("LIBRARY")
-                                    value: gameModel ? gameModel.count : 0
-                                    detail: qsTr("games ready")
-                                }
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("PLATFORM")
-                                    value: "LOCAL"
-                                    detail: qsTr("no account required")
-                                }
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("CONTROL")
-                                    value: "100%"
-                                    detail: qsTr("your library")
-                                }
-                            }
-
                             Text {
-                                text: qsTr("RECENTLY ADDED")
+                                text: qsTr("LOCAL")
                                 color: theme.muted
                                 font.pixelSize: 10
                                 font.bold: true
-                                font.letterSpacing: 1.8
-                            }
-
-                            GridView {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.max(190, Math.ceil((gameModel ? gameModel.count : 0) / 3) * 190)
-                                interactive: false
-                                cellWidth: width / 3
-                                cellHeight: 180
-                                model: typeof gameModel !== "undefined" ? gameModel : null
-
-                                delegate: GameCard {
-                                    width: GridView.view.cellWidth - 10
-                                    height: 168
-                                    gameId: model.id
-                                    gameName: model.name
-                                    exePath: model.exePath
-                                    iconPath: model.iconPath
-                                    platform: model.platform
-                                    source: model.source
-                                    favorite: model.favorite
-                                    playCount: model.playCount
-                                    itemIndex: index
-                                    compact: true
-                                    onLaunchRequested: function(path) {
-                                        gameModel.launchGame(path)
-                                        root.showNotification(qsTr("Launching game..."))
-                                    }
-                                    onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform, source, model.workingDir, model.launchArgs, playCount, favorite)
-                                }
                             }
                         }
                     }
 
-                    // LIBRARY
-                    Item {
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 32
-                            spacing: 18
+                    Rectangle {
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
+                        radius: 18
+                        color: theme.cyanSoft
+                        border.color: theme.cyanLine
+                        Text {
+                            anchors.centerIn: parent
+                            text: "V"
+                            color: theme.cyan
+                            font.bold: true
+                        }
+                    }
+                }
+            }
 
-                            RowLayout {
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: "#14202c"
+            }
+
+            // -------------------------------------------------- pages --
+            StackLayout {
+                id: pages
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: Math.max(0, root.pageOrder.indexOf(root.currentPage))
+
+                // ======================================================== HOME
+                Flickable {
+                    id: homeFlick
+                    contentWidth: width
+                    contentHeight: homeColumn.implicitHeight + 60
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    ColumnLayout {
+                        id: homeColumn
+                        x: 34
+                        y: 30
+                        width: homeFlick.width - 68
+                        spacing: 24
+
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Text {
-                                        text: qsTr("Library")
-                                        color: theme.text
-                                        font.pixelSize: 28
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        text: qsTr("Everything you play, in one place.")
-                                        color: theme.muted
-                                        font.pixelSize: 12
-                                    }
+                                spacing: 6
+                                Text {
+                                    text: qsTr("Your games. Your hardware. Your rules.")
+                                    color: theme.text
+                                    font.pixelSize: 29
+                                    font.bold: true
                                 }
-                                Button {
-                                    text: qsTr("Scan PC")
-                                    onClicked: { steamScanner.startAsyncScan(); root.showNotification(qsTr("Scanning installed Steam games...")) }
-                                    background: Rectangle { radius: 10; color: "#101a24"; border.color: "#263a4c" }
-                                    contentItem: Text { text: parent.text; color: theme.text; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                Text {
+                                    text: qsTr("A local-first gaming platform that puts your library back in your hands.")
+                                    color: theme.muted
+                                    font.pixelSize: 13
                                 }
+                            }
 
-                                Button {
-                                    text: qsTr("＋ Add Game")
-                                    onClicked: addGameDialog.open()
-                                    background: Rectangle {
-                                        radius: 10
-                                        color: theme.cyan
-                                    }
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: "#041015"
-                                        font.bold: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                }
+                            VoButton {
+                                primary: true
+                                implicitWidth: 150
+                                implicitHeight: 44
+                                text: qsTr("＋  Add Game")
+                                onClicked: addGameDialog.open()
+                            }
+                        }
+
+                        // Hero
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 220
+                            radius: 22
+                            color: "#0d151e"
+                            border.color: "#1b2b3b"
+                            clip: true
+
+                            Rectangle {
+                                width: 460; height: 460; radius: 230
+                                x: parent.width - 250
+                                y: -210
+                                color: "#00e5ff0c"
                             }
 
                             Rectangle {
-                                Layout.fillWidth: true
-                                height: 1
-                                color: "#14202c"
+                                width: 2
+                                height: parent.height - 48
+                                x: 38
+                                y: 24
+                                color: theme.cyan
                             }
+
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 68
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width * 0.58
+                                spacing: 12
+
+                                Text {
+                                    text: qsTr("WELCOME BACK")
+                                    color: theme.cyan
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                    font.letterSpacing: 2
+                                }
+
+                                Text {
+                                    text: root.gameCount > 0 ? qsTr("Ready to play.") : qsTr("Build your library.")
+                                    color: theme.text
+                                    font.pixelSize: 31
+                                    font.bold: true
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: root.gameCount > 0
+                                          ? qsTr("Pick a game and launch it directly from VoidOne.")
+                                          : qsTr("Scan your PC or point VoidOne at a game's folder or executable.")
+                                    color: theme.muted
+                                    font.pixelSize: 13
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                RowLayout {
+                                    spacing: 12
+                                    VoButton {
+                                        text: root.gameCount > 0 ? qsTr("Open Library") : qsTr("＋  Add Game")
+                                        primary: root.gameCount === 0
+                                        onClicked: {
+                                            if (root.gameCount > 0)
+                                                root.currentPage = "library"
+                                            else
+                                                addGameDialog.open()
+                                        }
+                                    }
+                                    Text {
+                                        text: qsTr("LOCAL • PRIVATE • YOURS")
+                                        color: theme.dim
+                                        font.pixelSize: 9
+                                        font.bold: true
+                                    }
+                                }
+                            }
+
+                            Text {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 42
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "V"
+                                color: "#00e5ff10"
+                                font.pixelSize: 150
+                                font.bold: true
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+
+                            StatCard {
+                                Layout.fillWidth: true
+                                label: qsTr("LIBRARY")
+                                value: String(root.gameCount)
+                                detail: qsTr("games ready")
+                            }
+                            StatCard {
+                                Layout.fillWidth: true
+                                label: qsTr("PLATFORM")
+                                value: "LOCAL"
+                                detail: qsTr("no account required")
+                            }
+                            StatCard {
+                                Layout.fillWidth: true
+                                label: qsTr("CONTROL")
+                                value: "100%"
+                                detail: qsTr("your library")
+                            }
+                        }
+
+                        Text {
+                            visible: root.gameCount > 0
+                            text: qsTr("RECENTLY ADDED")
+                            color: theme.muted
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 1.8
+                        }
+
+                        // Shows only the first two rows' worth of games; the
+                        // full list lives on the Library page.
+                        GridView {
+                            id: recentGrid
+                            Layout.fillWidth: true
+                            readonly property int columns: Math.max(1, Math.floor(width / 300))
+                            readonly property int shown: Math.min(root.gameCount, columns * 2)
+                            visible: shown > 0
+                            Layout.preferredHeight: shown === 0 ? 0 : Math.ceil(shown / columns) * cellHeight
+                            interactive: false
+                            clip: true
+                            cellWidth: Math.floor(width / columns)
+                            cellHeight: 184
+                            model: root.hasModel ? gameModel : null
+
+                            delegate: GameCard {
+                                required property var model
+                                required property int index
+
+                                width: recentGrid.cellWidth - 12
+                                height: 168
+                                gameId: model.id
+                                gameName: model.name
+                                exePath: model.exePath
+                                iconPath: model.iconPath
+                                platform: model.platform
+                                source: model.source
+                                favorite: model.favorite
+                                playCount: model.playCount
+                                itemIndex: index
+                                compact: true
+                                onLaunchRequested: function(path) { root.launchGame(path) }
+                                onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform,
+                                                                        source, model.workingDir, model.launchArgs,
+                                                                        playCount, favorite)
+                            }
+                        }
+                    }
+                }
+
+                // ===================================================== LIBRARY
+                Item {
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 32
+                        spacing: 18
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text {
+                                    text: qsTr("Library")
+                                    color: theme.text
+                                    font.pixelSize: 28
+                                    font.bold: true
+                                }
+                                Text {
+                                    text: qsTr("Everything you play, in one place.")
+                                    color: theme.muted
+                                    font.pixelSize: 12
+                                }
+                            }
+
+                            VoButton {
+                                text: root.scanning ? qsTr("Scanning...") : qsTr("Scan PC")
+                                enabled: !root.scanning
+                                onClicked: root.startSteamScan()
+                            }
+
+                            VoButton {
+                                primary: true
+                                text: qsTr("＋ Add Game")
+                                onClicked: addGameDialog.open()
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            color: "#14202c"
+                        }
+
+                        // Grid and empty state are siblings in a plain Item:
+                        // anchors on a Layout child are ignored (and warn).
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
 
                             GridView {
                                 id: gameGrid
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                cellWidth: Math.max(240, Math.floor(width / Math.max(1, Math.floor(width / 285))))
+                                anchors.fill: parent
+                                readonly property int columns: Math.max(1, Math.floor(width / 285))
+                                cellWidth: Math.floor(width / columns)
                                 cellHeight: 190
                                 clip: true
                                 boundsBehavior: Flickable.StopAtBounds
-                                model: typeof gameModel !== "undefined" ? gameModel : null
+                                model: root.hasModel ? gameModel : null
+                                ScrollBar.vertical: ScrollBar {}
 
                                 delegate: GameCard {
-                                    width: gameGrid.cellWidth - 12
+                                    required property var model
+                                    required property int index
+
+                                    width: gameGrid.cellWidth - 14
                                     height: 174
                                     gameId: model.id
                                     gameName: model.name
@@ -517,21 +590,17 @@ Window {
                                     favorite: model.favorite
                                     playCount: model.playCount
                                     itemIndex: index
-                                    onLaunchRequested: function(path) {
-                                        gameModel.launchGame(path)
-                                        root.showNotification(qsTr("Launching game..."))
-                                    }
-                                    onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform, source, model.workingDir, model.launchArgs, playCount, favorite)
+                                    onLaunchRequested: function(path) { root.launchGame(path) }
+                                    onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform,
+                                                                            source, model.workingDir, model.launchArgs,
+                                                                            playCount, favorite)
                                 }
 
-                                footer: Item {
-                                    width: gameGrid.width
-                                    height: 130
-                                }
+                                footer: Item { width: gameGrid.width; height: 24 }
                             }
 
                             ColumnLayout {
-                                anchors.centerIn: gameGrid
+                                anchors.centerIn: parent
                                 visible: gameGrid.count === 0
                                 spacing: 10
 
@@ -543,46 +612,87 @@ Window {
                                 }
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: qsTr("Your library is empty")
+                                    text: searchInput.text.length > 0 ? qsTr("No games match your search")
+                                                                      : qsTr("Your library is empty")
                                     color: theme.text
                                     font.pixelSize: 18
                                     font.bold: true
                                 }
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: qsTr("Add an executable or choose a game folder.")
+                                    text: searchInput.text.length > 0 ? qsTr("Try a different name.")
+                                                                      : qsTr("Add an executable or choose a game folder.")
                                     color: theme.muted
                                     font.pixelSize: 12
+                                }
+                                VoButton {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.topMargin: 6
+                                    visible: searchInput.text.length === 0
+                                    primary: true
+                                    text: qsTr("＋ Add Game")
+                                    onClicked: addGameDialog.open()
                                 }
                             }
                         }
                     }
+                }
 
-                    // ACTIVITY
-                    Item {
+                // ==================================================== ACTIVITY
+                Item {
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: qsTr("Activity")
+                            color: theme.text
+                            font.pixelSize: 28
+                            font.bold: true
+                        }
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: qsTr("Play history and platform events are coming next.")
+                            color: theme.muted
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                // ==================================================== SETTINGS
+                Flickable {
+                    id: settingsFlick
+                    contentWidth: width
+                    contentHeight: settingsColumn.implicitHeight + 64
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    ColumnLayout {
+                        id: settingsColumn
+                        x: 34
+                        y: 30
+                        width: settingsFlick.width - 68
+                        spacing: 18
+
                         ColumnLayout {
-                            anchors.centerIn: parent
-                            spacing: 10
+                            spacing: 4
                             Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: qsTr("Activity")
+                                text: qsTr("Settings")
                                 color: theme.text
                                 font.pixelSize: 28
                                 font.bold: true
                             }
                             Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: qsTr("Play history and platform events are coming next.")
+                                text: qsTr("Protect your save files and tune the platform.")
                                 color: theme.muted
                                 font.pixelSize: 12
                             }
                         }
-                    }
 
-                    // SETTINGS
-                    Item {
                         SaveBackupView {
-                            anchors.centerIn: parent
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 780
                         }
                     }
                 }
@@ -590,19 +700,22 @@ Window {
         }
     }
 
+    // --------------------------------------------------------------- toast --
+    // Parented to the overlay so it stays readable above modal dialogs.
     Rectangle {
         id: toastBox
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
+        parent: Overlay.overlay
+        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+        anchors.bottom: parent ? parent.bottom : undefined
         anchors.bottomMargin: 24
-        width: Math.min(420, parent.width - 40)
+        width: Math.min(460, (parent ? parent.width : 460) - 40)
         height: 48
         radius: 13
         color: "#101a24f5"
         border.color: "#203243"
         opacity: 0
         visible: opacity > 0
-        z: 100
+        z: 1000
 
         RowLayout {
             anchors.fill: parent
@@ -610,11 +723,10 @@ Window {
             anchors.rightMargin: 14
             spacing: 10
             Rectangle {
-                id: toastAccent
-                width: 7
-                height: 7
+                Layout.preferredWidth: 7
+                Layout.preferredHeight: 7
                 radius: 4
-                color: theme.cyan
+                color: root.toastError ? theme.danger : theme.cyan
             }
             Text {
                 id: toast
@@ -629,13 +741,14 @@ Window {
         SequentialAnimation {
             id: toastAnimation
             NumberAnimation { target: toastBox; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic }
-            PauseAnimation { duration: 2600 }
+            PauseAnimation { duration: 2800 }
             NumberAnimation { target: toastBox; property: "opacity"; to: 0; duration: 260; easing.type: Easing.InCubic }
         }
     }
 
     GameDetailsDialog {
         id: gameDetails
+        onNotificationRequested: function(message, isError) { root.showNotification(message, isError) }
     }
 
     AddGameDialog {
@@ -643,27 +756,59 @@ Window {
         onNotificationRequested: function(message, isError) { root.showNotification(message, isError) }
     }
 
-    Component {
-        id: statCardComponent
-        StatCard {}
-    }
-
     Connections {
         target: steamScanner
         function onScanCompleted(count) {
+            root.scanning = false
+            scanWatchdog.stop()
             gameModel.loadGamesFromDatabase()
-            root.showNotification(qsTr("Steam scan complete: ") + count + qsTr(" games found."))
+            root.showNotification(qsTr("Steam scan complete: ") + count + qsTr(" games found."), false)
         }
-        function onScanFailed(message) { root.showNotification(message, true) }
+        function onScanFailed(message) {
+            root.scanning = false
+            scanWatchdog.stop()
+            root.showNotification(message, true)
+        }
     }
 
-    Component.onCompleted: {
-        if (typeof gameModel !== "undefined" && gameModel !== null)
-            gameModel.loadGamesFromDatabase()
-        showNotification(qsTr("VoidOne is ready."))
+    // ---------------------------------------------------- inline components --
+    // Self-contained on purpose: inline components must not depend on ids of
+    // the surrounding file.
+
+    component VoButton: Button {
+        id: vb
+        property bool primary: false
+        hoverEnabled: true
+        implicitHeight: 38
+        leftPadding: 18
+        rightPadding: 18
+        font.pixelSize: 12
+        font.bold: true
+
+        background: Rectangle {
+            radius: 10
+            color: !vb.enabled ? "#141f2a"
+                 : vb.primary ? (vb.down ? "#00b8ce" : (vb.hovered ? "#19eaff" : "#00e5ff"))
+                              : (vb.down ? "#16222e" : (vb.hovered ? "#14202c" : "#101a24"))
+            border.color: vb.primary ? "transparent" : (vb.hovered && vb.enabled ? "#00e5ff55" : "#263a4c")
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+        contentItem: Text {
+            text: vb.text
+            font: vb.font
+            color: !vb.enabled ? "#4a5c6e" : (vb.primary ? "#041015" : "#e9f2f8")
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
     }
 
     component StatCard: Rectangle {
+        id: card
+        property string label: ""
+        property string value: ""
+        property string detail: ""
+
         implicitHeight: 92
         radius: 15
         color: "#0b1118"
@@ -674,27 +819,23 @@ Window {
             anchors.margins: 15
             spacing: 3
             Text {
-                text: parent.parent.label
-                color: theme.dim
+                text: card.label
+                color: "#415365"
                 font.pixelSize: 9
                 font.bold: true
                 font.letterSpacing: 1.3
             }
             Text {
-                text: parent.parent.value
-                color: theme.text
+                text: card.value
+                color: "#eef5fa"
                 font.pixelSize: 22
                 font.bold: true
             }
             Text {
-                text: parent.parent.detail
-                color: theme.muted
+                text: card.detail
+                color: "#74889c"
                 font.pixelSize: 10
             }
         }
-
-        property string label: ""
-        property string value: ""
-        property string detail: ""
     }
 }
