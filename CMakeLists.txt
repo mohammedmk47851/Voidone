@@ -160,28 +160,88 @@ if(WIN32)
 endif()
 
 qt_add_executable(VoidOne src/main.cpp ${VOIDONE_EXE_EXTRA_SOURCES})
+set_source_files_properties(
+    src/ui/qml/Theme.qml
+    src/ui/qml/Locale.qml
+    src/ui/qml/VoUtil.qml
+    src/ui/qml/BackupSettings.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE
+)
+
 qt_add_qml_module(VoidOne
     URI VoidOne.App VERSION 1.0
     QML_FILES
         src/ui/qml/Main.qml
-        src/ui/qml/GameCard.qml
-        src/ui/qml/Sidebar.qml
-        src/ui/qml/SaveBackupView.qml
-        src/ui/qml/SidebarButton.qml
-        src/ui/qml/EnterpriseDialog.qml
-        src/ui/qml/MusicControllerWidget.qml
-        src/ui/qml/SystemTelemetryWidget.qml
+        src/ui/qml/Theme.qml
+        src/ui/qml/Locale.qml
+        src/ui/qml/VoUtil.qml
+        src/ui/qml/BackupSettings.qml
+        src/ui/qml/HomePage.qml
+        src/ui/qml/LibraryPage.qml
+        src/ui/qml/SavesPage.qml
+        src/ui/qml/SettingsPage.qml
+        src/ui/qml/ActivityPage.qml
         src/ui/qml/AddGameDialog.qml
-        src/ui/qml/ActionButton.qml
         src/ui/qml/GameDetailsDialog.qml
+        src/ui/qml/VoIcon.qml
+        src/ui/qml/VoButton.qml
+        src/ui/qml/VoIconButton.qml
+        src/ui/qml/VoScrollBar.qml
+        src/ui/qml/VoTextField.qml
+        src/ui/qml/VoPathField.qml
+        src/ui/qml/VoSwitch.qml
+        src/ui/qml/VoBadge.qml
+        src/ui/qml/VoStat.qml
+        src/ui/qml/VoSection.qml
+        src/ui/qml/VoEmptyState.qml
+        src/ui/qml/VoArtwork.qml
+        src/ui/qml/VoNavItem.qml
+        src/ui/qml/VoGameTile.qml
+        src/ui/qml/VoGameRow.qml
+        src/ui/qml/VoGameMenu.qml
+        src/ui/qml/VoMenu.qml
+        src/ui/qml/VoMenuItem.qml
+        src/ui/qml/VoDialog.qml
+        src/ui/qml/VoConfirmDialog.qml
+        src/ui/qml/VoToast.qml
+        src/ui/qml/VoToastHost.qml
+        src/ui/qml/VoChip.qml
+        src/ui/qml/VoInfoRow.qml
     RESOURCES
-        assets/ui/icons/home.svg
-        assets/ui/icons/library.svg
         assets/ui/icons/activity.svg
-        assets/ui/icons/settings.svg
         assets/ui/icons/add.svg
-        assets/ui/icons/folder.svg
+        assets/ui/icons/add-dark.svg
+        assets/ui/icons/alert.svg
+        assets/ui/icons/check.svg
+        assets/ui/icons/chevron-left.svg
+        assets/ui/icons/chevron-right.svg
+        assets/ui/icons/clock.svg
+        assets/ui/icons/close.svg
+        assets/ui/icons/download.svg
+        assets/ui/icons/external.svg
         assets/ui/icons/file.svg
+        assets/ui/icons/filter.svg
+        assets/ui/icons/folder.svg
+        assets/ui/icons/folder-open.svg
+        assets/ui/icons/globe.svg
+        assets/ui/icons/grid.svg
+        assets/ui/icons/home.svg
+        assets/ui/icons/info.svg
+        assets/ui/icons/library.svg
+        assets/ui/icons/list.svg
+        assets/ui/icons/more.svg
+        assets/ui/icons/panel.svg
+        assets/ui/icons/play.svg
+        assets/ui/icons/play-dark.svg
+        assets/ui/icons/refresh.svg
+        assets/ui/icons/save.svg
+        assets/ui/icons/search.svg
+        assets/ui/icons/settings.svg
+        assets/ui/icons/shield.svg
+        assets/ui/icons/sort.svg
+        assets/ui/icons/star.svg
+        assets/ui/icons/star-filled.svg
+        assets/ui/icons/trash.svg
 )
 target_link_libraries(VoidOne PRIVATE voidone_core Qt6::Gui Qt6::Quick)
 if(WIN32)

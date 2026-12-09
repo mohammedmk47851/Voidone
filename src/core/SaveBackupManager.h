@@ -4,6 +4,7 @@
 #include <QString>
 #include <QDir>
 #include <QTimer>
+#include <QVariantList>
 
 class SaveBackupManager : public QObject {
     Q_OBJECT
@@ -17,6 +18,7 @@ public:
     Q_INVOKABLE bool createBackup(const QString &saveDirPath, const QString &backupDestinationPath);
     Q_INVOKABLE bool restoreBackup(const QString &backupFilePath, const QString &targetSaveDirPath);
     Q_INVOKABLE QString latestBackupPath(const QString &backupDestinationPath);
+    Q_INVOKABLE QVariantList listBackups(const QString &backupDestinationPath) const;
 
     bool isAutoSaveEnabled() const { return m_autoSaveEnabled; }
     void setAutoSaveEnabled(bool enabled);
@@ -31,6 +33,7 @@ public:
 
 signals:
     void backupCompleted(bool success, const QString &message);
+    void rollbackPreserved(const QString &path);
     void autoSaveEnabledChanged(bool enabled);
     void autoSaveIntervalChanged(int seconds);
     void maxBackupsChanged(int count);

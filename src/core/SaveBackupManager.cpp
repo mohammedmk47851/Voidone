@@ -2,10 +2,12 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
 #include <algorithm>
+#include <functional>
 
 namespace {
 QString normalizedPath(const QString &input)
@@ -79,6 +81,35 @@ bool pathsOverlap(const QString &firstPath, const QString &secondPath)
 
     return isSameOrChild(firstParts, secondParts) || isSameOrChild(secondParts, firstParts);
 }
+
+// Bounded directory walk so listing backups can never hang the UI on a slow or
+// very large folder. A negative result means "size unknown".
+void accumulateSize(const QString &path, qint64 *bytes, int *files, QElapsedTimer *budget)
+{
+    if (!bytes || !files || *bytes < 0)
+        return;
+    if (budget && budget->elapsed() > 400) {
+        *bytes = -1;
+        *files = -1;
+        return;
+    }
+
+    const QFileInfoList entries = QDir(path).entryInfoList(
+        QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const QFileInfo &entry : entries) {
+        if (budget && budget->elapsed() > 400) {
+            *bytes = -1;
+            *files = -1;
+            return;
+        }
+        if (entry.isDir()) {
+            accumulateSize(entry.absoluteFilePath(), bytes, files, budget);
+        } else {
+            *bytes += entry.size();
+            ++(*files);
+        }
+    }
+}
 }
 
 SaveBackupManager::SaveBackupManager(QObject *parent)
@@ -133,8 +164,41 @@ QString SaveBackupManager::latestBackupPath(const QString &backupDestinationPath
         return {};
 
     const QStringList entries = destDir.entryList(
-        {"autosave_*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time);
-    return entries.isEmpty() ? QString() : destDir.absoluteFilePath(entries.constFirst());
+        {QStringLiteral("autosave_*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (entries.isEmpty())
+        return {};
+    // Folder names embed a zero-padded timestamp, so name order is chronological.
+    return destDir.absoluteFilePath(entries.constLast());
+}
+
+QVariantList SaveBackupManager::listBackups(const QString &backupDestinationPath) const
+{
+    QVariantList result;
+    const QDir destDir(backupDestinationPath);
+    if (!destDir.exists())
+        return result;
+
+    const QFileInfoList entries = destDir.entryInfoList(
+        {QStringLiteral("autosave_*")},
+        QDir::Dirs | QDir::NoDotAndDotDot,
+        QDir::Name | QDir::Reversed);
+
+    QElapsedTimer budget;
+    budget.start();
+    for (const QFileInfo &entry : entries) {
+        qint64 bytes = 0;
+        int files = 0;
+        accumulateSize(entry.absoluteFilePath(), &bytes, &files, &budget);
+
+        QVariantMap item;
+        item.insert(QStringLiteral("path"), entry.absoluteFilePath());
+        item.insert(QStringLiteral("name"), entry.fileName());
+        item.insert(QStringLiteral("created"), entry.lastModified().toSecsSinceEpoch());
+        item.insert(QStringLiteral("sizeBytes"), bytes);
+        item.insert(QStringLiteral("fileCount"), files);
+        result.append(item);
+    }
+    return result;
 }
 
 bool SaveBackupManager::restoreBackup(const QString &backupFilePath, const QString &targetSaveDirPath)
@@ -191,8 +255,13 @@ bool SaveBackupManager::restoreBackup(const QString &backupFilePath, const QStri
         return false;
     }
 
-    if (hadExistingTarget)
-        QDir(rollbackPath).removeRecursively();
+    if (hadExistingTarget) {
+        // Never delete the user's previous save state automatically. It is the
+        // only copy of what was on disk before the restore, so it is kept and
+        // surfaced to the UI instead of being cleaned up.
+        qInfo() << "[SaveBackup] Previous save state preserved at" << rollbackPath;
+        emit rollbackPreserved(rollbackPath);
+    }
 
     emit backupCompleted(true, "Backup restored successfully! / بازگردانی بکاپ با موفقیت انجام شد!");
     return true;
@@ -228,9 +297,10 @@ void SaveBackupManager::setMaxBackups(int count)
     if (m_maxBackups == bounded)
         return;
 
+    // Retention is applied by createBackup() after a new backup exists. Pruning
+    // here would delete backups merely because the application started or the
+    // user changed the number, before a replacement copy was made.
     m_maxBackups = bounded;
-    if (!m_destinationDir.isEmpty())
-        pruneOldBackups(m_destinationDir);
     emit maxBackupsChanged(m_maxBackups);
 }
 

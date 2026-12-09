@@ -16,6 +16,7 @@
 #include <QSysInfo>
 #include <QMutex>
 #include <QThread>
+#include <QVariantMap>
 #include <QDebug>
 
 #include <exception>
@@ -309,6 +310,17 @@ int main(int argc, char *argv[])
         rootContext->setContextProperty("saveBackupManager", &saveBackupManager);
         rootContext->setContextProperty("steamScanner", &steamScanner);
         rootContext->setContextProperty("trManager", &trManager);
+
+        // Read-only facts about the installation, shown on the Settings page.
+        QVariantMap appInfo;
+        appInfo.insert(QStringLiteral("version"), QStringLiteral(VOIDONE_VERSION_DISPLAY));
+        appInfo.insert(QStringLiteral("qtVersion"), QStringLiteral(QT_VERSION_STR));
+        appInfo.insert(QStringLiteral("dataDir"), appDataDir);
+        appInfo.insert(QStringLiteral("databaseFile"),
+                       QDir(appDataDir).filePath(QStringLiteral("voidone.db")));
+        appInfo.insert(QStringLiteral("logFile"),
+                       QDir(logDirectoryPath()).filePath(QStringLiteral("voidone_enterprise.log")));
+        rootContext->setContextProperty("appInfo", appInfo);
 
         QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                          &app, []() {

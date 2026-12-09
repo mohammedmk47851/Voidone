@@ -1,403 +1,554 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs as NativeDialogs
+import QtQuick.Dialogs
 
-Dialog {
+/*
+  Add a game in three explicit steps: where it lives, which executable, and how
+  it is named. Adding an executable that already exists is an update, not a
+  duplicate row, and the dialog says so before saving.
+*/
+VoDialog {
     id: dialog
-    modal: true
-    anchors.centerIn: Overlay.overlay
-    width: Math.min(680, Overlay.overlay ? Overlay.overlay.width - 48 : 680)
-    padding: 0
 
+    title: Locale.t("add.title")
+    subtitle: Locale.t("add.stepOf", Locale.num(step + 1), Locale.num(3))
+    iconName: "add"
+    preferredWidth: 680
+    maxBodyHeight: 560
+
+    property int step: 0
     property string selectedFolder: ""
     property string selectedExecutable: ""
-    property string selectedName: ""
+    property string duplicateName: ""
     property var candidates: []
     property bool scanning: false
-    signal notificationRequested(string message, bool isError)
+
+    signal notify(string message, string kind)
+
+    readonly property bool hasModel: typeof gameModel !== "undefined" && gameModel !== null
+    readonly property bool canCommit: hasModel
+                                     && selectedExecutable !== ""
+                                     && nameField.text.trim() !== ""
 
     function reset() {
+        step = 0
         selectedFolder = ""
         selectedExecutable = ""
-        selectedName = ""
+        duplicateName = ""
         candidates = []
         scanning = false
         nameField.text = ""
+        scanTimer.stop()
     }
 
-    background: Rectangle {
-        radius: 22
-        color: "#0d121b"
-        border.color: "#233143"
-        border.width: 1
+    function updateDuplicate() {
+        duplicateName = ""
+        if (!hasModel || selectedExecutable === "")
+            return
+        var found = gameModel.findGameByPath(selectedExecutable)
+        if (found && found.id !== undefined)
+            duplicateName = String(found.name)
+    }
 
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 3
-            radius: 2
-            color: "#00e5ff"
+    function chooseExecutable(path) {
+        if (!path || path === "")
+            return
+        selectedExecutable = path
+        selectedFolder = VoUtil.dirName(path)
+        candidates = []
+        if (nameField.text.trim() === "")
+            nameField.text = VoUtil.baseName(path).replace(/\.exe$/i, "")
+        updateDuplicate()
+        step = 2
+    }
+
+    function startFolderScan(folder) {
+        if (!folder || folder === "")
+            return
+        selectedFolder = folder
+        selectedExecutable = ""
+        candidates = []
+        duplicateName = ""
+        scanning = true
+        step = 1
+        scanTimer.restart()
+    }
+
+    function commit() {
+        if (!hasModel)
+            return
+        if (selectedExecutable === "") {
+            notify(Locale.t("add.invalidExe"), "error")
+            return
+        }
+        var displayName = nameField.text.trim()
+        if (displayName === "") {
+            notify(Locale.t("add.nameRequired"), "error")
+            return
+        }
+        if (gameModel.addNewGame(displayName, selectedExecutable, "")) {
+            notify(dialog.duplicateName !== ""
+                   ? Locale.t("add.updated", displayName)
+                   : Locale.t("add.added", displayName),
+                   "success")
+            dialog.close()
+        } else {
+            notify(Locale.t("add.failed"), "error")
         }
     }
 
-    header: Item {
-        implicitHeight: 82
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 28
-            anchors.rightMargin: 28
-            spacing: 16
+    onOpened: reset()
 
-            Rectangle {
-                width: 44
-                height: 44
-                radius: 14
-                color: "#00e5ff14"
-                border.color: "#00e5ff55"
+    // ------------------------------------------------------------- step rail
+    Row {
+        width: parent.width
+        height: 24
+        spacing: Theme.space.sm
 
-                Image {
-                    anchors.centerIn: parent
-                    width: 23
-                    height: 23
-                    source: "qrc:/qt/qml/VoidOne.App/assets/icons/add.svg"
-                    fillMode: Image.PreserveAspectFit
+        Repeater {
+            model: [
+                Locale.t("add.step.source"),
+                Locale.t("add.step.choose"),
+                Locale.t("add.step.details")
+            ]
+
+            delegate: Row {
+                spacing: Theme.space.xs
+
+                Rectangle {
+                    width: 20
+                    height: 20
+                    radius: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: index <= dialog.step ? Theme.color.accentSoft
+                                                : Theme.color.inset
+                    border.width: 1
+                    border.color: index <= dialog.step ? Theme.color.accent
+                                                       : Theme.color.borderSubtle
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: Locale.num(index + 1)
+                        font.family: Theme.type.family
+                        font.pixelSize: Theme.type.micro
+                        font.weight: Theme.type.weightSemibold
+                        color: index <= dialog.step ? Theme.color.accent
+                                                    : Theme.color.textTertiary
+                    }
                 }
-            }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 3
                 Text {
-                    text: qsTr("Add a game")
-                    color: "#f4f8fb"
-                    font.pixelSize: 22
-                    font.bold: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData
+                    font.family: Theme.type.family
+                    font.pixelSize: Theme.type.caption
+                    font.weight: index === dialog.step ? Theme.type.weightSemibold
+                                                       : Theme.type.weightRegular
+                    color: index === dialog.step ? Theme.color.textPrimary
+                                                 : Theme.color.textTertiary
                 }
-                Text {
-                    text: qsTr("Choose where the game lives. VoidOne handles the rest.")
-                    color: "#7f91a6"
-                    font.pixelSize: 12
-                }
-            }
 
-            ToolButton {
-                text: "×"
-                font.pixelSize: 25
-                onClicked: dialog.close()
+                Rectangle {
+                    visible: index < 2
+                    width: 16
+                    height: 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.color.borderSubtle
+                }
             }
         }
     }
 
-    contentItem: ColumnLayout {
-        spacing: 14
-
-        Text {
-            text: qsTr("GAME LOCATION")
-            color: "#526579"
-            font.pixelSize: 10
-            font.bold: true
-            font.letterSpacing: 1.4
-        }
+    // ------------------------------------------------------------ step: source
+    Column {
+        width: parent.width
+        spacing: Theme.space.md
+        visible: dialog.step === 0
 
         DropArea {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 54
+            id: dropArea
+            width: parent.width
+            height: 124
             keys: ["text/uri-list"]
-            onEntered: dragHint.visible = true
-            onExited: dragHint.visible = false
-            onDropped: function(drop) {
-                dragHint.visible = false
-                if (drop.urls && drop.urls.length > 0) {
-                    var path = drop.urls[0].toLocalFile()
-                    if (path.toLowerCase().endsWith(".exe")) {
-                        selectedExecutable = path
-                        selectedName = path.split("/").pop().split("\\").pop().replace(/\.exe$/i, "")
-                        nameField.text = selectedName
-                    } else {
-                        selectedFolder = path
-                        scanning = true
-                        scanAnimation.restart()
-                        scanTimer.restart()
-                    }
+
+            onDropped: function (drop) {
+                if (!drop.urls || drop.urls.length !== 1) {
+                    dialog.notify(Locale.t("add.dropRejected"), "error")
+                    return
                 }
+                var path = VoUtil.toLocalPath(drop.urls[0])
+                if (/\.exe$/i.test(path))
+                    dialog.chooseExecutable(path)
+                else
+                    dialog.startFolderScan(path)
             }
 
             Rectangle {
                 anchors.fill: parent
-                radius: 13
-                color: dragHint.visible ? "#00e5ff10" : "#080c12"
-                border.color: dragHint.visible ? "#00e5ff88" : "#172533"
-                Text {
-                    id: dragHint
+                radius: Theme.radius.md
+                color: dropArea.containsDrag ? Theme.color.accentSoft : Theme.color.inset
+                border.width: 1
+                border.color: dropArea.containsDrag ? Theme.color.accent
+                                                    : Theme.color.borderStrong
+
+                Column {
                     anchors.centerIn: parent
-                    visible: false
-                    text: qsTr("Drop a game .exe or folder here")
-                    color: "#00e5ff"
-                    font.pixelSize: 11
-                    font.bold: true
+                    spacing: Theme.space.xs
+
+                    VoIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "download"
+                        iconSize: Theme.size.iconLg
+                        opacity: 0.75
+                    }
+
+                    Text {
+                        text: Locale.t("add.dropTitle")
+                        font.family: Theme.type.family
+                        font.pixelSize: Theme.type.body
+                        font.weight: Theme.type.weightSemibold
+                        color: Theme.color.textPrimary
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    Text {
+                        text: Locale.t("add.dropHint")
+                        font.family: Theme.type.family
+                        font.pixelSize: Theme.type.caption
+                        color: Theme.color.textSecondary
+                        horizontalAlignment: Text.AlignHCenter
+                    }
                 }
             }
         }
 
         RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
+            width: parent.width
+            spacing: Theme.space.md
 
-            ActionButton {
+            Column {
                 Layout.fillWidth: true
-                title: qsTr("Select .exe")
-                subtitle: qsTr("Add one game directly")
-                iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/file.svg"
-                onClicked: exeDialog.open()
-            }
+                spacing: Theme.space.xs
 
-            ActionButton {
-                Layout.fillWidth: true
-                title: qsTr("Select folder")
-                subtitle: qsTr("Let VoidOne find executables")
-                iconSource: "qrc:/qt/qml/VoidOne.App/assets/icons/folder.svg"
-                onClicked: folderDialog.open()
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 72
-            radius: 13
-            color: "#080c12"
-            border.color: selectedExecutable.length > 0 ? "#00e5ff66" : "#1b2735"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 14
-                spacing: 12
-
-                Rectangle {
-                    width: 40
-                    height: 40
-                    radius: 11
-                    color: "#121c28"
-                    Text {
-                        anchors.centerIn: parent
-                        text: selectedExecutable.length > 0 ? "✓" : "?"
-                        color: selectedExecutable.length > 0 ? "#00e5ff" : "#526579"
-                        font.pixelSize: 18
-                        font.bold: true
-                    }
+                VoButton {
+                    width: parent.width
+                    iconName: "file"
+                    text: Locale.t("add.pickExe")
+                    onClicked: exeDialog.open()
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text {
-                        Layout.fillWidth: true
-                        text: selectedExecutable.length > 0 ? selectedExecutable.split("/").pop().split("\\").pop() : qsTr("No executable selected")
-                        color: "#e7eef5"
-                        font.pixelSize: 13
-                        font.bold: true
-                        elide: Text.ElideMiddle
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: selectedExecutable.length > 0 ? selectedExecutable : qsTr("Select an executable or scan a game folder.")
-                        color: "#62758a"
-                        font.pixelSize: 11
-                        elide: Text.ElideMiddle
-                    }
-                }
-            }
-        }
-
-        Text {
-            visible: candidates.length > 0
-            text: qsTr("POSSIBLE GAME EXECUTABLES")
-            color: "#526579"
-            font.pixelSize: 10
-            font.bold: true
-            font.letterSpacing: 1.2
-        }
-
-        Rectangle {
-            visible: scanning
-            Layout.fillWidth: true
-            implicitHeight: 48
-            radius: 11
-            color: "#00e5ff08"
-            border.color: "#00e5ff28"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-                Rectangle {
-                    width: 18
-                    height: 18
-                    radius: 9
-                    color: "transparent"
-                    border.color: "#00e5ff55"
-                    border.width: 2
-                    Rectangle {
-                        width: 6; height: 6; radius: 3
-                        anchors.centerIn: parent
-                        color: "#00e5ff"
-                    }
-                    RotationAnimation on rotation {
-                        id: scanAnimation
-                        from: 0; to: 360; duration: 800
-                        loops: Animation.Infinite
-                        running: scanning
-                    }
-                }
                 Text {
-                    text: qsTr("Scanning this folder for likely game executables…")
-                    color: "#9fb4c6"
-                    font.pixelSize: 11
-                    Layout.fillWidth: true
+                    width: parent.width
+                    text: Locale.t("add.pickExeHint")
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.type.family
+                    font.pixelSize: Theme.type.caption
+                    color: Theme.color.textTertiary
+                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
                 }
             }
-        }
 
-        ListView {
-            visible: candidates.length > 0 && !scanning
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(180, candidates.length * 48)
-            clip: true
-            spacing: 6
-            model: candidates
-
-            delegate: Rectangle {
-                required property string modelData
-                width: ListView.view.width
-                height: 42
-                radius: 10
-                color: selectedExecutable === modelData ? "#00e5ff14" : "#0a0f16"
-                border.color: selectedExecutable === modelData ? "#00e5ff55" : "#152130"
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        selectedExecutable = modelData
-                        selectedName = modelData.split("/").pop().split("\\").pop().replace(/\.exe$/i, "")
-                        if (!nameField.text.length)
-                            nameField.text = selectedName
-                    }
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
-                    Text {
-                        text: selectedExecutable === modelData ? "●" : "○"
-                        color: "#00e5ff"
-                        font.pixelSize: 10
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: modelData
-                        color: "#b8c7d6"
-                        font.pixelSize: 11
-                        elide: Text.ElideMiddle
-                    }
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            Text {
-                text: qsTr("GAME NAME")
-                color: "#526579"
-                font.pixelSize: 10
-                font.bold: true
-            }
-
-            TextField {
-                id: nameField
+            Column {
                 Layout.fillWidth: true
-                placeholderText: qsTr("e.g. Cyberpunk 2077")
-                selectByMouse: true
-                color: "#eaf2f8"
-                placeholderTextColor: "#506277"
+                spacing: Theme.space.xs
 
-                background: Rectangle {
-                    radius: 11
-                    color: "#080c12"
-                    border.color: nameField.activeFocus ? "#00e5ff88" : "#1b2735"
+                VoButton {
+                    width: parent.width
+                    iconName: "folder"
+                    text: Locale.t("add.pickFolder")
+                    onClicked: folderDialog.open()
+                }
+
+                Text {
+                    width: parent.width
+                    text: Locale.t("add.pickFolderHint")
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.type.family
+                    font.pixelSize: Theme.type.caption
+                    color: Theme.color.textTertiary
+                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
                 }
             }
         }
-
-        Item { Layout.preferredHeight: 2 }
 
         RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
+            width: parent.width
+            spacing: Theme.space.sm
 
             Item { Layout.fillWidth: true }
 
-            Button {
-                text: qsTr("Cancel")
+            VoButton {
+                text: Locale.t("action.cancel")
+                onClicked: dialog.close()
+            }
+        }
+    }
+
+    // ------------------------------------------------------ step: executable
+    Column {
+        width: parent.width
+        spacing: Theme.space.md
+        visible: dialog.step === 1
+
+        Text {
+            width: parent.width
+            text: Locale.t("add.executable")
+            font.family: Theme.type.family
+            font.pixelSize: Theme.type.caption
+            font.weight: Theme.type.weightSemibold
+            color: Theme.color.textSecondary
+            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        }
+
+        Text {
+            width: parent.width
+            text: dialog.selectedFolder
+            elide: Text.ElideMiddle
+            font.family: Theme.type.family
+            font.pixelSize: Theme.type.caption
+            color: Theme.color.textTertiary
+            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        }
+
+        Rectangle {
+            width: parent.width
+            height: 48
+            visible: dialog.scanning
+            radius: Theme.radius.sm
+            color: Theme.color.accentSoft
+            border.width: 1
+            border.color: Theme.color.accent
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Theme.space.md
+                anchors.rightMargin: Theme.space.md
+                spacing: Theme.space.sm
+
+                VoIcon {
+                    id: scanIcon
+                    name: "refresh"
+                    iconSize: Theme.size.iconSm
+
+                    RotationAnimation on rotation {
+                        from: 0
+                        to: 360
+                        duration: 900
+                        loops: Animation.Infinite
+                        running: dialog.scanning
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Locale.t("add.scanning")
+                    font.family: Theme.type.family
+                    font.pixelSize: Theme.type.caption
+                    color: Theme.color.textPrimary
+                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                }
+            }
+        }
+
+        Text {
+            width: parent.width
+            visible: !dialog.scanning && dialog.candidates.length === 0
+            text: Locale.t("add.noCandidates")
+            wrapMode: Text.WordWrap
+            font.family: Theme.type.family
+            font.pixelSize: Theme.type.body
+            color: Theme.color.textSecondary
+            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        }
+
+        Text {
+            width: parent.width
+            visible: !dialog.scanning && dialog.candidates.length > 0
+            text: Locale.t("add.candidates")
+            font.family: Theme.type.family
+            font.pixelSize: Theme.type.caption
+            font.weight: Theme.type.weightSemibold
+            color: Theme.color.textSecondary
+            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        }
+
+        Column {
+            width: parent.width
+            spacing: Theme.space.xs
+
+            Repeater {
+                model: dialog.scanning ? [] : dialog.candidates
+
+                delegate: Rectangle {
+                    id: candidate
+
+                    width: parent.width
+                    height: 44
+                    radius: Theme.radius.sm
+                    color: dialog.selectedExecutable === modelData
+                           ? Theme.color.accentSoft
+                           : (candidateHover.hovered ? Theme.color.surfaceHover
+                                                     : Theme.color.inset)
+                    border.width: 1
+                    border.color: dialog.selectedExecutable === modelData
+                                  ? Theme.color.accent
+                                  : Theme.color.borderSubtle
+
+                    HoverHandler { id: candidateHover }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space.md
+                        anchors.rightMargin: Theme.space.md
+                        spacing: Theme.space.sm
+
+                        VoIcon {
+                            name: "file"
+                            iconSize: Theme.size.iconSm
+                            opacity: 0.7
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData
+                            elide: Text.ElideMiddle
+                            font.family: Theme.type.family
+                            font.pixelSize: Theme.type.caption
+                            color: Theme.color.textPrimary
+                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        }
+
+                        VoIcon {
+                            name: "check"
+                            iconSize: Theme.size.iconSm
+                            visible: dialog.selectedExecutable === modelData
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dialog.selectedExecutable = modelData
+                    }
+
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData
+                    Accessible.checked: dialog.selectedExecutable === modelData
+                }
+            }
+        }
+
+        RowLayout {
+            width: parent.width
+            spacing: Theme.space.sm
+
+            VoButton {
+                text: Locale.t("action.back")
+                onClicked: dialog.step = 0
+            }
+
+            VoButton {
+                visible: dialog.candidates.length > 0
+                text: Locale.t("add.pickExe")
+                onClicked: exeDialog.open()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            VoButton {
+                text: Locale.t("action.cancel")
                 onClicked: dialog.close()
             }
 
-            Button {
-                enabled: selectedExecutable.length > 0 && nameField.text.trim().length > 0
-                text: qsTr("Add to Library")
-                onClicked: {
-                    if (gameModel.addNewGame(nameField.text.trim(), selectedExecutable, "")) {
-                        dialog.close()
-                        notificationRequested(qsTr("Game added to your library."), false)
-                    } else {
-                        notificationRequested(qsTr("VoidOne could not add that game."), true)
-                    }
-                }
-                background: Rectangle {
-                    radius: 10
-                    color: parent.enabled ? "#00e5ff" : "#1c2b38"
-                }
-                contentItem: Text {
-                    text: parent.text
-                    color: parent.enabled ? "#061016" : "#62758a"
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
+            VoButton {
+                variant: "primary"
+                text: Locale.t("action.next")
+                enabled: dialog.selectedExecutable !== ""
+                onClicked: dialog.step = 2
             }
         }
     }
 
-    NativeDialogs.FileDialog {
-        id: exeDialog
-        title: qsTr("Choose a game executable")
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["Windows executable (*.exe)", "All files (*)"]
+    // --------------------------------------------------------- step: details
+    Column {
+        width: parent.width
+        spacing: Theme.space.md
+        visible: dialog.step === 2
 
-        onAccepted: {
-            selectedExecutable = selectedFile.toLocalFile()
-            selectedName = selectedExecutable.split("/").pop().split("\\").pop().replace(/\.exe$/i, "")
-            nameField.text = selectedName
-            candidates = []
+        VoTextField {
+            id: nameField
+            width: parent.width
+            label: Locale.t("add.name")
+            placeholder: Locale.t("add.namePlaceholder")
+            onAccepted: {
+                if (dialog.canCommit)
+                    dialog.commit()
+            }
         }
-    }
 
-    NativeDialogs.FolderDialog {
-        id: folderDialog
-        title: qsTr("Choose the game's installation folder")
+        VoInfoRow {
+            width: parent.width
+            label: Locale.t("add.executable")
+            value: dialog.selectedExecutable
+            labelWidth: 110
+        }
 
-        onAccepted: {
-            selectedFolder = folderDialog.selectedFolder.toLocalFile()
-            scanning = true
-            scanAnimation.restart()
-            scanTimer.restart()
-            if (candidates.length === 1) {
-                selectedExecutable = candidates[0]
-                selectedName = candidates[0].split("/").pop().split("\\").pop().replace(/\.exe$/i, "")
-                nameField.text = selectedName
+        Rectangle {
+            width: parent.width
+            height: duplicateText.implicitHeight + 2 * Theme.space.md
+            visible: dialog.duplicateName !== ""
+            radius: Theme.radius.sm
+            color: Theme.color.warningSoft
+            border.width: 1
+            border.color: Theme.color.warning
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Theme.space.md
+                anchors.rightMargin: Theme.space.md
+                spacing: Theme.space.sm
+
+                VoIcon {
+                    name: "info"
+                    iconSize: Theme.size.iconSm
+                }
+
+                Text {
+                    id: duplicateText
+                    Layout.fillWidth: true
+                    text: Locale.t("add.duplicate")
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.type.family
+                    font.pixelSize: Theme.type.caption
+                    color: Theme.color.textPrimary
+                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                }
+            }
+        }
+
+        RowLayout {
+            width: parent.width
+            spacing: Theme.space.sm
+
+            VoButton {
+                text: Locale.t("action.back")
+                onClicked: dialog.step = dialog.candidates.length > 0 ? 1 : 0
+            }
+
+            Item { Layout.fillWidth: true }
+
+            VoButton {
+                text: Locale.t("action.cancel")
+                onClicked: dialog.close()
+            }
+
+            VoButton {
+                variant: "primary"
+                text: dialog.duplicateName !== "" ? Locale.t("action.save")
+                                                  : Locale.t("action.addGame")
+                enabled: dialog.canCommit
+                onClicked: dialog.commit()
             }
         }
     }
@@ -406,18 +557,30 @@ Dialog {
         id: scanTimer
         interval: 80
         repeat: false
+
         onTriggered: {
-            candidates = gameModel.suggestExecutables(selectedFolder)
-            scanning = false
-            if (candidates.length === 0)
-                notificationRequested(qsTr("No likely game executable was found in that folder."), true)
-            else if (candidates.length === 1) {
-                selectedExecutable = candidates[0]
-                selectedName = candidates[0].split("/").pop().split("\\").pop().replace(/\.exe$/i, "")
-                nameField.text = selectedName
+            if (!dialog.hasModel) {
+                dialog.scanning = false
+                return
             }
+            dialog.candidates = gameModel.suggestExecutables(dialog.selectedFolder)
+            dialog.scanning = false
+            if (dialog.candidates.length === 0)
+                dialog.notify(Locale.t("add.noCandidates"), "error")
         }
     }
 
-    Component.onCompleted: reset()
+    FileDialog {
+        id: exeDialog
+        title: Locale.t("add.pickExe")
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Windows executable (*.exe)", "All files (*)"]
+        onAccepted: dialog.chooseExecutable(VoUtil.toLocalPath(selectedFile))
+    }
+
+    FolderDialog {
+        id: folderDialog
+        title: Locale.t("add.pickFolder")
+        onAccepted: dialog.startFolderScan(VoUtil.toLocalPath(selectedFolder))
+    }
 }
