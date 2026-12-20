@@ -1,207 +1,389 @@
+
 name: VoidOne CI
 
 on:
   push:
-    branches: [main, 'release/*']
-    tags: ['v*']
+    branches:
+      - main
+      - 'release/**'
+      - 'work/**'
+    tags:
+      - 'v*'
+
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - 'release/**'
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: voidone-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 env:
-  QT_VERSION: '6.11.2'
+  QT_VERSION: '6.12.1'
   QT_ARCH: win64_msvc2022_64
-  CMAKE_VERSION: '4.4.3'
-  APP_NAME: VoidOne
+
+  CMAKE_VERSION: '4.5.2'
+  CMAKE_SHA256: '146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d'
+
+  NSIS_VERSION: '3.10'
   BUILD_TYPE: Release
+  BUILD_DIR: build/ci-windows
+  APP_NAME: VoidOne
 
 jobs:
+
+  # ============================================================
+  # BUILD / TEST / PACKAGE
+  # ============================================================
+
   build:
-    name: Windows Build / Test / Package
-    runs-on: windows-2025
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: write
+    name: Windows Build, Test and Package
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      windows_version: ${{ steps.version.outputs.windows_value }}
 
     steps:
+
+      # --------------------------------------------------------
+      # 1. Source
+      # --------------------------------------------------------
+
       - name: Checkout source
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           submodules: recursive
-          fetch-depth: 1
           persist-credentials: false
 
-      # ---------------------------------------------------------------------
-      # Stage 1: deterministic toolchain
-      # ---------------------------------------------------------------------
-      - name: Install Visual Studio 2026 Build Tools
+      - name: Record build environment
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:RUNNER_TEMP 'vs_buildtools.exe'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vs/stable/vs_buildtools.exe' -OutFile $installer
-          $args = @('--quiet','--wait','--norestart','--nocache','--add','Microsoft.VisualStudio.Workload.VCTools','--includeRecommended')
-          $p = Start-Process -FilePath $installer -ArgumentList $args -Wait -PassThru
-          if ($p.ExitCode -notin @(0,3010)) { throw "Visual Studio installation failed: $($p.ExitCode)" }
 
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $vsPath = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
-          if ([string]::IsNullOrWhiteSpace($vsPath)) { throw 'MSVC Build Tools installation was not found.' }
-          "VOIDONE_VS_PATH=$vsPath" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Runner: $env:RUNNER_OS"
+          Write-Host "Architecture: $env:PROCESSOR_ARCHITECTURE"
+          Write-Host "Commit: $env:GITHUB_SHA"
+
+          Get-ComputerInfo |
+            Select-Object WindowsProductName, WindowsVersion, OsBuildNumber |
+            Format-List
+
+      # --------------------------------------------------------
+      # 2. MSVC environment
+      # --------------------------------------------------------
 
       - name: Initialize MSVC x64 environment
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $vsDevCmd = Join-Path $env:VOIDONE_VS_PATH 'Common7\Tools\VsDevCmd.bat'
-          $output = & cmd.exe /d /s /c "`"$vsDevCmd`" -arch=amd64 && set" 2>&1
-          if ($LASTEXITCODE -ne 0) { throw "VsDevCmd failed: $LASTEXITCODE" }
 
-          $persist = @('PATH','INCLUDE','LIB','LIBPATH','VCINSTALLDIR','VCToolsInstallDir','VCToolsVersion','VCToolsRedistDir','WindowsSdkDir','WindowsSDKVersion','UniversalCRTSdkDir','UCRTVersion','VSCMD_ARG_TGT_ARCH')
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} `
+            'Microsoft Visual Studio\Installer\vswhere.exe'
+
+          if (-not (Test-Path $vswhere)) {
+            throw 'vswhere.exe was not found.'
+          }
+
+          $vsPath = (
+            & $vswhere `
+              -version '[17.0,18.0)' `
+              -products '*' `
+              -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+              -property installationPath
+          ).Trim()
+
+          if ([string]::IsNullOrWhiteSpace($vsPath)) {
+            throw 'Visual Studio 2022 with x64 C++ tools was not found.'
+          }
+
+          $vsDevCmd = Join-Path $vsPath 'Common7\Tools\VsDevCmd.bat'
+
+          if (-not (Test-Path $vsDevCmd)) {
+            throw "VsDevCmd.bat was not found: $vsDevCmd"
+          }
+
+          $output = & cmd.exe /d /s /c `
+            "`"$vsDevCmd`" -arch=amd64 -host_arch=amd64 && set" 2>&1
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "VsDevCmd failed: $LASTEXITCODE"
+          }
+
+          $persist = @(
+            'INCLUDE',
+            'LIB',
+            'LIBPATH',
+            'VCINSTALLDIR',
+            'VCToolsInstallDir',
+            'VCToolsVersion',
+            'VCToolsRedistDir',
+            'WindowsSdkDir',
+            'WindowsSDKVersion',
+            'UniversalCRTSdkDir',
+            'UCRTVersion',
+            'VSCMD_ARG_TGT_ARCH'
+          )
+
           foreach ($line in $output) {
-            $text = [string]$line
-            $i = $text.IndexOf('=')
-            if ($i -le 0) { continue }
-            $name = $text.Substring(0,$i)
+            $line = [string]$line
+            $index = $line.IndexOf('=')
+
+            if ($index -le 0) {
+              continue
+            }
+
+            $name = $line.Substring(0, $index)
+            $value = $line.Substring($index + 1)
+
             if ($persist -contains $name) {
-              "$name=$($text.Substring($i + 1))" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+              "$name=$value" |
+                Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+
+            if ($name -eq 'PATH') {
+              $value |
+                Out-File $env:GITHUB_PATH -Encoding utf8 -Append
             }
           }
-          $pathLine = $output | Where-Object { $_ -like 'PATH=*' } | Select-Object -First 1
-          if ($pathLine) { ($pathLine -replace '^PATH=','') | Out-File $env:GITHUB_PATH -Encoding utf8 -Append }
+
+          "VOIDONE_VS_PATH=$vsPath" |
+            Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verify MSVC toolchain
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $cl = (& cl 2>&1) -join "`n"
-          $cl | Write-Host
-          if ($cl -notmatch 'Version 19\.51\.') { throw "Expected MSVC 14.51 / compiler 19.51.x, found: $cl" }
-          if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') { throw "Expected x64 MSVC environment, found '$env:VSCMD_ARG_TGT_ARCH'." }
-          if ([string]::IsNullOrWhiteSpace($env:VCToolsInstallDir)) { throw 'VCToolsInstallDir is unavailable.' }
-          if (-not (Get-Command cl -ErrorAction SilentlyContinue)) { throw 'cl.exe is unavailable; MSVC environment is incomplete.' }
-          if ([string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) { throw 'VCToolsRedistDir is unavailable.' }
-          if (-not (Get-Command dumpbin -ErrorAction SilentlyContinue)) { throw 'dumpbin is unavailable; MSVC environment is incomplete.' }
+
+          $clPath = Get-Command cl.exe -ErrorAction Stop
+          $clOutput = (& cl.exe 2>&1) -join "`n"
+
+          Write-Host $clOutput
+
+          if ($clOutput -notmatch 'Version 19\.44\.') {
+            throw "Expected MSVC 19.44 / 14.44 toolset. Found: $clOutput"
+          }
+
+          if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
+            throw "Expected x64 environment, found: $env:VSCMD_ARG_TGT_ARCH"
+          }
+
+          if (-not (Test-Path $env:VCToolsInstallDir)) {
+            throw 'VCToolsInstallDir is invalid.'
+          }
+
+          if (-not (Get-Command dumpbin.exe -ErrorAction SilentlyContinue)) {
+            throw 'dumpbin.exe is unavailable.'
+          }
+
+          Write-Host "Compiler: $($clPath.Source)"
+          Write-Host "Toolset: $env:VCToolsVersion"
+          Write-Host "Visual Studio: $env:VOIDONE_VS_PATH"
+
+      # --------------------------------------------------------
+      # 3. Qt
+      # --------------------------------------------------------
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4.3.1
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
           version: ${{ env.QT_VERSION }}
+          host: windows
           target: desktop
           arch: ${{ env.QT_ARCH }}
-          cache: true
-          setup-python: false
-          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git'
 
-      - name: Install exact CMake
+          cache: true
+          cache-key-prefix: voidone-qt
+
+          setup-python: true
+
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
+          aqtversion: '==3.3.*'
+          py7zrversion: '==1.1.4'
+
+          install-deps: true
+          add-tools-to-path: true
+          set-env: true
+
+          no-qt-binaries: false
+          tools-only: false
+          source: false
+          documentation: false
+          examples: false
+          use-official: false
+
+      - name: Verify Qt installation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = $env:CMAKE_VERSION
-          $archive = "cmake-$version-windows-x86_64.zip"
+
+          if ([string]::IsNullOrWhiteSpace($env:QT_ROOT_DIR)) {
+            throw 'QT_ROOT_DIR was not exported by install-qt-action.'
+          }
+
+          if (-not (Test-Path $env:QT_ROOT_DIR)) {
+            throw "Qt root directory does not exist: $env:QT_ROOT_DIR"
+          }
+
+          foreach ($tool in @(
+            'qmake.exe',
+            'windeployqt.exe',
+            'moc.exe',
+            'rcc.exe'
+          )) {
+            $path = Join-Path $env:QT_ROOT_DIR "bin\$tool"
+
+            if (-not (Test-Path $path)) {
+              throw "Qt tool missing: $path"
+            }
+          }
+
+          Write-Host "Qt root: $env:QT_ROOT_DIR"
+          & (Join-Path $env:QT_ROOT_DIR 'bin\qmake.exe') -query
+
+      # --------------------------------------------------------
+      # 4. CMake
+      # --------------------------------------------------------
+
+      - name: Install verified CMake
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $archive = "cmake-$env:CMAKE_VERSION-windows-x86_64.zip"
           $zip = Join-Path $env:RUNNER_TEMP $archive
-          $cmakeUrl = "https://github.com/Kitware/CMake/releases/download/v$version/$archive"
+
+          $url = "https://github.com/Kitware/CMake/releases/download/v$env:CMAKE_VERSION/$archive"
+
           $downloaded = $false
+
           for ($attempt = 1; $attempt -le 5; $attempt++) {
             try {
-              Invoke-WebRequest -UseBasicParsing -Uri $cmakeUrl -OutFile $zip -MaximumRetryCount 2 -RetryIntervalSec 5
-              if ((Test-Path $zip -PathType Leaf) -and (Get-Item $zip).Length -gt 1000000) {
-                $downloaded = $true
-                break
+              Invoke-WebRequest `
+                -UseBasicParsing `
+                -Uri $url `
+                -OutFile $zip `
+                -MaximumRetryCount 2 `
+                -RetryIntervalSec 5
+
+              if (-not (Test-Path $zip -PathType Leaf)) {
+                throw 'CMake archive was not created.'
               }
-              throw "Downloaded CMake archive is missing or unexpectedly small."
-            } catch {
-              if ($attempt -eq 5) { throw "Failed to download CMake $version after $attempt attempts: $($_.Exception.Message)" }
-              Write-Warning "CMake download attempt $attempt failed: $($_.Exception.Message). Retrying in 10 seconds."
+
+              if ((Get-Item $zip).Length -lt 1000000) {
+                throw 'CMake archive is unexpectedly small.'
+              }
+
+              $downloaded = $true
+              break
+            }
+            catch {
               Remove-Item $zip -Force -ErrorAction SilentlyContinue
+
+              if ($attempt -eq 5) {
+                throw "CMake download failed: $($_.Exception.Message)"
+              }
+
+              Write-Warning "CMake download attempt $attempt failed."
               Start-Sleep -Seconds 10
             }
           }
-          if (-not $downloaded) { throw "CMake $version download did not complete." }
-          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
-          $bin = Join-Path $env:RUNNER_TEMP "cmake-$version-windows-x86_64\bin"
-          if (-not (Test-Path (Join-Path $bin 'cmake.exe'))) { throw 'Pinned CMake installation failed.' }
+
+          if (-not $downloaded) {
+            throw 'CMake download did not complete.'
+          }
+
+          $actualHash = (
+            Get-FileHash $zip -Algorithm SHA256
+          ).Hash.ToLowerInvariant()
+
+          $expectedHash = $env:CMAKE_SHA256.ToLowerInvariant()
+
+          if ($actualHash -ne $expectedHash) {
+            throw "CMake SHA256 mismatch. Actual: $actualHash"
+          }
+
+          $destination = Join-Path $env:RUNNER_TEMP "cmake-$env:CMAKE_VERSION"
+
+          Remove-Item $destination -Recurse -Force -ErrorAction SilentlyContinue
+
+          Expand-Archive -Path $zip -DestinationPath $destination -Force
+
+          $bin = Join-Path $destination "cmake-$env:CMAKE_VERSION-windows-x86_64\bin"
+
+          if (-not (Test-Path (Join-Path $bin 'cmake.exe'))) {
+            throw 'CMake executable was not found after extraction.'
+          }
+
           $bin | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Install Ninja and NSIS
+      # --------------------------------------------------------
+      # 5. Build tools
+      # --------------------------------------------------------
+
+      - name: Verify Ninja and install NSIS if required
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
 
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
-            choco install ninja -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "Ninja installation failed: $LASTEXITCODE" }
+          if (-not (Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
+            throw 'Ninja is missing from the runner image.'
           }
 
-          # GitHub-hosted Windows images may already contain NSIS. Prefer the
-          # runner copy so a temporary Chocolatey outage cannot break CI.
-          $makensisCandidates = @(
-            (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
-            (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
-            (Join-Path ${env:ProgramFiles} 'NSIS\makensis.exe')
-          ) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) }
+          $nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
 
-          $makensis = $makensisCandidates | Select-Object -First 1
+          if (-not $nsis) {
+            choco install nsis --version=$env:NSIS_VERSION -y --no-progress
 
-          if (-not $makensis) {
-            # Chocolatey is only a fallback. Retry transient 5xx/feed failures
-            # before falling back to a pinned official NSIS ZIP.
-            for ($attempt = 1; $attempt -le 3 -and -not $makensis; $attempt++) {
-              try {
-                choco install nsis --version=3.10 -y --no-progress --limit-output
-                if ($LASTEXITCODE -eq 0) {
-                  $makensis = @(
-                    (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
-                    (Join-Path ${env:ProgramFiles} 'NSIS\makensis.exe')
-                  ) | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
-                }
-              } catch {
-                Write-Warning "Chocolatey NSIS attempt $attempt failed: $($_.Exception.Message)"
-              }
-              if (-not $makensis -and $attempt -lt 3) { Start-Sleep -Seconds 5 }
+            if ($LASTEXITCODE -ne 0) {
+              throw "NSIS installation failed: $LASTEXITCODE"
             }
           }
 
-          if (-not $makensis) {
-            $nsisZip = Join-Path $env:RUNNER_TEMP 'nsis-3.10.zip'
-            $nsisRoot = Join-Path $env:RUNNER_TEMP 'nsis-3.10'
-            $url = 'https://prdownloads.sourceforge.net/nsis/nsis-3.10.zip?download'
-            try {
-              Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $nsisZip -MaximumRetryCount 3 -RetryIntervalSec 5
-            } catch {
-              throw "NSIS installation failed after runner, Chocolatey, and direct-download fallbacks: $($_.Exception.Message)"
-            }
-            if (-not (Test-Path $nsisZip -PathType Leaf) -or (Get-Item $nsisZip).Length -lt 1000000) {
-              throw 'NSIS installation failed: downloaded archive is missing or unexpectedly small.'
-            }
-            Remove-Item $nsisRoot -Recurse -Force -ErrorAction SilentlyContinue
-            Expand-Archive -Path $nsisZip -DestinationPath $nsisRoot -Force
-            $makensis = Get-ChildItem $nsisRoot -Recurse -Filter makensis.exe -File |
-              Select-Object -First 1 -ExpandProperty FullName
-            if (-not $makensis) { throw 'NSIS installation failed: makensis.exe was not found.' }
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            throw 'makensis.exe is unavailable.'
           }
 
-          $nsisDir = Split-Path $makensis -Parent
-          $nsisDir | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-          Write-Host "Using NSIS: $makensis"
-
-      - name: Verify deterministic toolchain
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $cmake = (& cmake --version 2>&1) -join "`n"
-          $cmake | Write-Host
-          if ($cmake -notmatch 'cmake version 4\.4\.3') { throw "Expected CMake 4.4.3, found: $cmake" }
           Write-Host "Ninja: $(& ninja --version)"
           Write-Host "NSIS: $(& makensis /VERSION)"
 
-      # ---------------------------------------------------------------------
-      # Stage 2: metadata
-      # ---------------------------------------------------------------------
+      - name: Verify toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $cmake = (& cmake --version 2>&1) -join "`n"
+
+          Write-Host $cmake
+
+          if ($cmake -notmatch 'cmake version 4\.5\.2') {
+            throw "Unexpected CMake version: $cmake"
+          }
+
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            throw 'MSVC compiler is unavailable.'
+          }
+
+          if (-not (Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
+            throw 'Ninja is unavailable.'
+          }
+
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            throw 'NSIS is unavailable.'
+          }
+
+      # --------------------------------------------------------
+      # 6. Version metadata
+      # --------------------------------------------------------
+
       - name: Resolve version
         id: version
         shell: pwsh
@@ -210,312 +392,611 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:REF_TYPE -eq 'tag') { $version = $env:REF_NAME -replace '^v','' }
-          else { $version = "0.0.0-dev.$($env:GITHUB_SHA.Substring(0,7))" }
-          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw "Invalid version: $version" }
-          $base = $version -replace '-.*$',''
-          $parts = $base.Split('.')
-          "value=$version" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "windows_value=$($parts[0]).$($parts[1]).$($parts[2]).0" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "VOIDONE_VERSION=$version" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-          "VOIDONE_VERSION_WINDOWS=$($parts[0]).$($parts[1]).$($parts[2]).0" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
-      # ---------------------------------------------------------------------
-      # Stage 3: configure -> build -> test in one canonical build tree
-      # ---------------------------------------------------------------------
+          if ($env:REF_TYPE -eq 'tag') {
+            $version = $env:REF_NAME -replace '^v', ''
+          }
+          else {
+            $version = "0.0.0-dev.$($env:GITHUB_SHA.Substring(0,7))"
+          }
+
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid application version: $version"
+          }
+
+          $base = $version -replace '-.*$', ''
+          $parts = $base.Split('.')
+
+          $windowsVersion = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+
+          "value=$version" |
+            Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          "windows_value=$windowsVersion" |
+            Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          "VOIDONE_VERSION=$version" |
+            Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+          "VOIDONE_VERSION_WINDOWS=$windowsVersion" |
+            Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # --------------------------------------------------------
+      # 7. Configure and build
+      # --------------------------------------------------------
+
       - name: Configure CMake
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOIDONE_BUILD_TESTS=ON -DVOIDONE_GENERATE_INSTALLER=OFF
-          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $LASTEXITCODE" }
+
+          cmake `
+            -S . `
+            -B $env:BUILD_DIR `
+            -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DVOIDONE_BUILD_TESTS=ON `
+            -DVOIDONE_GENERATE_INSTALLER=OFF
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "CMake configuration failed: $LASTEXITCODE"
+          }
 
       - name: Build application and tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
 
-      - name: Deploy Qt runtime for test executables
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tests = Get-ChildItem build -Recurse -Filter 'voidone_*_tests.exe' -File | Where-Object { $_.FullName -notmatch '\\CMakeFiles\\' }
-          if (-not $tests) { throw 'No VoidOne test executables were produced.' }
-          foreach ($test in $tests) {
-            windeployqt --release --no-translations --no-compiler-runtime $test.FullName
-            if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for $($test.Name)." }
+          cmake --build $env:BUILD_DIR `
+            --config Release `
+            --parallel 2
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Build failed: $LASTEXITCODE"
           }
-          if (-not (Get-ChildItem build -Recurse -Filter qsqlite.dll -File | Select-Object -First 1)) { throw 'Qt SQLite plugin was not deployed for tests.' }
 
-      - name: Run CTest and database tests
+      # --------------------------------------------------------
+      # 8. Tests
+      # --------------------------------------------------------
+
+      - name: Verify test executables
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:QT_PLUGIN_PATH = "$env:GITHUB_WORKSPACE\build;$env:QT_ROOT_DIR\plugins"
-          ctest --test-dir build -C Release --output-on-failure --timeout 300 --verbose
-          if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
 
-      # ---------------------------------------------------------------------
-      # Stage 4: one canonical runtime payload for every distribution format
-      # ---------------------------------------------------------------------
-      - name: Stage canonical Windows payload
+          $tests = Get-ChildItem $env:BUILD_DIR `
+            -Recurse `
+            -Filter 'voidone_*_tests.exe' `
+            -File |
+            Where-Object {
+              $_.FullName -notmatch '\\CMakeFiles\\'
+            }
+
+          if (-not $tests) {
+            throw 'No VoidOne test executables were produced.'
+          }
+
+          Write-Host "Found $($tests.Count) test executables."
+
+          $tests | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Run CTest
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Remove-Item package, dist -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item package, dist -ItemType Directory -Force | Out-Null
-          $exe = Get-ChildItem build -Recurse -Filter VoidOne.exe -File | Where-Object { $_.FullName -notmatch '\\CMakeFiles\\' } | Select-Object -First 1
-          if (-not $exe) { throw 'VoidOne.exe was not produced.' }
-          Copy-Item $exe.FullName package\VoidOne.exe
+
+          $env:QT_PLUGIN_PATH = Join-Path $env:QT_ROOT_DIR 'plugins'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+
+          ctest `
+            --test-dir $env:BUILD_DIR `
+            -C Release `
+            --output-on-failure `
+            --timeout 300 `
+            --verbose
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "CTest failed: $LASTEXITCODE"
+          }
+
+      # --------------------------------------------------------
+      # 9. Canonical runtime payload
+      # --------------------------------------------------------
+
+      - name: Prepare package directories
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Remove-Item package, dist, startup-diagnostics `
+            -Recurse -Force -ErrorAction SilentlyContinue
+
+          New-Item package, dist, startup-diagnostics `
+            -ItemType Directory -Force | Out-Null
+
+      - name: Stage application executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $exe = Get-ChildItem $env:BUILD_DIR `
+            -Recurse `
+            -Filter 'VoidOne.exe' `
+            -File |
+            Where-Object {
+              $_.FullName -notmatch '\\CMakeFiles\\'
+            } |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw 'VoidOne.exe was not produced.'
+          }
+
+          Copy-Item $exe.FullName package\VoidOne.exe -Force
+
+      - name: Deploy Qt runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
           $qml = Join-Path $env:GITHUB_WORKSPACE 'src\ui\qml'
-          if (Test-Path $qml) { windeployqt --release --compiler-runtime --no-translations --qmldir $qml package\VoidOne.exe }
-          else { windeployqt --release --compiler-runtime --no-translations package\VoidOne.exe }
-          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed: $LASTEXITCODE" }
-          if (-not (Test-Path package\platforms\qwindows.dll)) { throw 'Qt Windows platform plugin is missing.' }
 
-      - name: Force bundle x64 MSVC runtime
+          if (Test-Path $qml) {
+            windeployqt `
+              --release `
+              --compiler-runtime `
+              --no-translations `
+              --qmldir $qml `
+              package\VoidOne.exe
+          }
+          else {
+            windeployqt `
+              --release `
+              --compiler-runtime `
+              --no-translations `
+              package\VoidOne.exe
+          }
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "windeployqt failed: $LASTEXITCODE"
+          }
+
+          $platformPlugin = 'package\platforms\qwindows.dll'
+
+          if (-not (Test-Path $platformPlugin)) {
+            throw 'Qt Windows platform plugin is missing.'
+          }
+
+          $sqliteSource = Join-Path $env:QT_ROOT_DIR 'plugins\sqldrivers\qsqlite.dll'
+
+          if (-not (Test-Path $sqliteSource)) {
+            throw 'Qt SQLite driver was not found in the Qt installation.'
+          }
+
+          New-Item package\sqldrivers -ItemType Directory -Force | Out-Null
+
+          Copy-Item $sqliteSource package\sqldrivers\qsqlite.dll -Force
+
+      - name: Verify packaged MSVC runtime
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $redistRoots = @()
-          if ($env:VCToolsRedistDir) { $redistRoots += $env:VCToolsRedistDir }
-          if ($env:VCINSTALLDIR) { $redistRoots += (Join-Path $env:VCINSTALLDIR 'VC\Redist\MSVC') }
-          $runtime = $null
-          foreach ($root in ($redistRoots | Select-Object -Unique)) {
-            if (-not (Test-Path $root)) { continue }
-            $runtime = Get-ChildItem $root -Recurse -Filter msvcp140.dll -File |
-              Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC[^\\]*\.CRT\\msvcp140\.dll$' } |
-              Sort-Object FullName -Descending |
-              Select-Object -First 1
-            if ($runtime) { break }
+
+          $required = @(
+            'msvcp140.dll',
+            'vcruntime140.dll',
+            'vcruntime140_1.dll'
+          )
+
+          foreach ($dll in $required) {
+            if (-not (Test-Path "package\$dll")) {
+              throw "Required MSVC runtime DLL missing: $dll"
+            }
           }
-          if (-not $runtime) { throw "Could not locate x64 MSVC runtime below the installed Visual Studio redist roots." }
-          $runtimeDir = $runtime.Directory.FullName
-          Get-ChildItem $runtimeDir -Filter '*.dll' -File | ForEach-Object { Copy-Item $_.FullName package\ -Force }
-          foreach ($dll in @('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')) {
-            if (-not (Test-Path "package\$dll")) { throw "Required VC++ runtime DLL missing: $dll" }
-          }
+
           $header = (& dumpbin /headers package\VoidOne.exe 2>&1) -join "`n"
-          if ($LASTEXITCODE -ne 0 -or $header -notmatch 'machine \(x64\)') { throw 'VoidOne.exe is not an x64 MSVC binary.' }
 
-      - name: Prepare launcher startup diagnostics
+          if ($LASTEXITCODE -ne 0) {
+            throw 'dumpbin could not inspect VoidOne.exe.'
+          }
+
+          if ($header -notmatch 'machine \(x64\)') {
+            throw 'VoidOne.exe is not an x64 executable.'
+          }
+
+      # --------------------------------------------------------
+      # 10. Startup diagnostics
+      # --------------------------------------------------------
+
+      - name: Prepare startup diagnostics
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Remove-Item startup-diagnostics -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item startup-diagnostics -ItemType Directory -Force | Out-Null
-          $packageExe = Join-Path $env:GITHUB_WORKSPACE 'package\VoidOne.exe'
-          $dependents = (& dumpbin /dependents $packageExe 2>&1) -join ([Environment]::NewLine)
-          $dependents | Tee-Object -FilePath startup-diagnostics\VoidOne-dependents.txt | Write-Host
+
+          $dependents = (
+            & dumpbin /dependents package\VoidOne.exe 2>&1
+          ) -join "`n"
+
+          $dependents |
+            Set-Content startup-diagnostics\VoidOne-dependents.txt
+
           Get-ChildItem package -Recurse -File |
             Sort-Object FullName |
             Select-Object -ExpandProperty FullName |
-            Out-File startup-diagnostics\package-files.txt -Encoding utf8
+            Set-Content startup-diagnostics\package-files.txt
 
-      - name: Smoke test packaged launcher startup
+      - name: Smoke test packaged application
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+
           $packageDir = Join-Path $env:GITHUB_WORKSPACE 'package'
-          $logDir = Join-Path $env:LOCALAPPDATA 'VoidOne_app\VoidOne\logs'
-          $roamingLogDir = Join-Path $env:APPDATA 'VoidOne_app\VoidOne\logs'
-          Remove-Item $logDir, $roamingLogDir -Recurse -Force -ErrorAction SilentlyContinue
+
+          $logDir = Join-Path $env:LOCALAPPDATA `
+            'VoidOne_app\VoidOne\logs'
+
+          $roamingLogDir = Join-Path $env:APPDATA `
+            'VoidOne_app\VoidOne\logs'
+
+          Remove-Item $logDir, $roamingLogDir `
+            -Recurse -Force -ErrorAction SilentlyContinue
+
           New-Item $logDir -ItemType Directory -Force | Out-Null
 
           $env:QT_LOGGING_RULES = '*.debug=true'
-          $process = Start-Process -FilePath (Join-Path $packageDir 'VoidOne.exe') -WorkingDirectory $packageDir -PassThru
+          $env:QT_QPA_PLATFORM = 'offscreen'
+
+          $process = Start-Process `
+            -FilePath (Join-Path $packageDir 'VoidOne.exe') `
+            -WorkingDirectory $packageDir `
+            -PassThru
+
           try {
             $deadline = (Get-Date).AddSeconds(20)
+
             do {
               Start-Sleep -Milliseconds 250
               $process.Refresh()
-              if ((Get-ChildItem $logDir, $roamingLogDir -Filter 'voidone_enterprise.log' -File -ErrorAction SilentlyContinue)) { break }
+
+              $log = Get-ChildItem $logDir, $roamingLogDir `
+                -Filter 'voidone_enterprise.log' `
+                -File -ErrorAction SilentlyContinue
+
+              if ($log) {
+                break
+              }
+
             } while ((Get-Date) -lt $deadline)
+
+            $process.Refresh()
 
             if ($process.HasExited) {
               $code = $process.ExitCode
+
               foreach ($dir in @($logDir, $roamingLogDir)) {
-                $logs = Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime
-                foreach ($log in $logs) {
-                  Write-Host "===== $($log.FullName) ====="
-                  Get-Content $log.FullName
-                  Copy-Item $log.FullName startup-diagnostics -Force
-                }
+                Get-ChildItem $dir -File -ErrorAction SilentlyContinue |
+                  ForEach-Object {
+                    Write-Host "===== $($_.FullName) ====="
+                    Get-Content $_.FullName
+                    Copy-Item $_.FullName startup-diagnostics -Force
+                  }
               }
-              Get-ChildItem $logDir, $roamingLogDir -Filter '*.dmp' -File -ErrorAction SilentlyContinue |
-                Copy-Item -Destination startup-diagnostics -Force -ErrorAction SilentlyContinue
-              throw "VoidOne exited during startup with code $code."
+
+              throw "VoidOne exited during startup: $code"
             }
 
             $logFile = Join-Path $logDir 'voidone_enterprise.log'
+
             if (-not (Test-Path $logFile)) {
-              throw 'VoidOne remained running but did not create its startup log.'
+              throw 'Application did not create its startup log.'
             }
 
             $bootstrapMarker = Join-Path $logDir 'voidone_bootstrap.ok'
+
             if (-not (Test-Path $bootstrapMarker -PathType Leaf)) {
-              throw 'VoidOne startup did not create the bootstrap marker file.'
+              throw 'Application did not create its bootstrap marker.'
             }
 
             $logText = Get-Content $logFile -Raw
-            if ($logText -notmatch '\[Bootstrap\] VoidOne process starting\.') {
-              Write-Warning 'Bootstrap marker file exists but the log marker text was not found; continuing because the atomic bootstrap marker is authoritative.'
-            }
+
             if ($logText -match '\[UI-FATAL\]|\[Database\].*failed|\[Memory-FATAL\]|\[Exception-FATAL\]') {
               Write-Host $logText
-              throw 'VoidOne reported a fatal startup error.'
+              throw 'Fatal application startup error detected.'
             }
 
-            Write-Host 'VoidOne packaged launcher stayed alive and reached the event loop.'
+            Write-Host 'VoidOne reached its startup event loop.'
             Write-Host $logText
           }
           finally {
+            $process.Refresh()
+
             if (-not $process.HasExited) {
               Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
               $process.WaitForExit(5000)
             }
           }
 
-      - name: Collect launcher startup diagnostics
+      - name: Collect startup diagnostics
         if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
+
           foreach ($dir in @(
             (Join-Path $env:LOCALAPPDATA 'VoidOne_app\VoidOne\logs'),
             (Join-Path $env:APPDATA 'VoidOne_app\VoidOne\logs')
           )) {
             if (Test-Path $dir) {
-              Get-ChildItem $dir -File | Copy-Item -Destination startup-diagnostics -Force
+              Get-ChildItem $dir -File |
+                Copy-Item -Destination startup-diagnostics -Force
             }
           }
-          Write-Host '=== Startup diagnostics ==='
-          Get-ChildItem startup-diagnostics -File -ErrorAction SilentlyContinue |
-            Sort-Object Name |
-            Select-Object Name,Length,LastWriteTime |
+
+          Get-ChildItem startup-diagnostics -File |
+            Select-Object Name, Length |
             Format-Table -AutoSize
 
-      - name: Upload launcher startup diagnostics
+      - name: Upload startup diagnostics
         if: always()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
-          name: VoidOne-${{ steps.version.outputs.value }}-StartupDiagnostics
-          path: startup-diagnostics
+          name: VoidOne-${{ steps.version.outputs.value }}-diagnostics
+          path: startup-diagnostics/
           if-no-files-found: warn
           retention-days: 14
+          compression-level: 0
+
+      # --------------------------------------------------------
+      # 11. Payload validation and checksums
+      # --------------------------------------------------------
+
       - name: Validate canonical payload
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $required = @('VoidOne.exe','Qt6Core.dll','Qt6Gui.dll','Qt6Qml.dll','Qt6Quick.dll','platforms\qwindows.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')
-          foreach ($file in $required) {
-            if (-not (Test-Path "package\$file" -PathType Leaf)) { throw "Canonical payload is missing: $file" }
-          }
-          Get-ChildItem package -Recurse -File | Where-Object { $_.FullName -ne (Join-Path $env:GITHUB_WORKSPACE 'package\SHA256SUMS.csv') } | Sort-Object FullName | Get-FileHash -Algorithm SHA256 | Export-Csv package\SHA256SUMS.csv -NoTypeInformation
 
-      # ---------------------------------------------------------------------
-      # Stage 5: package from the same canonical payload
-      # ---------------------------------------------------------------------
-      - name: Download Microsoft VC++ Redistributable payload
+          $required = @(
+            'VoidOne.exe',
+            'Qt6Core.dll',
+            'Qt6Gui.dll',
+            'Qt6Qml.dll',
+            'Qt6Quick.dll',
+            'platforms\qwindows.dll',
+            'sqldrivers\qsqlite.dll',
+            'msvcp140.dll',
+            'vcruntime140.dll',
+            'vcruntime140_1.dll'
+          )
+
+          foreach ($file in $required) {
+            if (-not (Test-Path "package\$file" -PathType Leaf)) {
+              throw "Canonical payload is missing: $file"
+            }
+          }
+
+          $root = (Resolve-Path package).Path
+
+          $lines = foreach ($file in (
+            Get-ChildItem package -Recurse -File |
+              Sort-Object FullName
+          )) {
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+            $relative = $file.FullName.Substring($root.Length + 1).Replace('\','/')
+
+            "$($hash.ToLowerInvariant())  $relative"
+          }
+
+          $lines |
+            Set-Content package\SHA256SUMS.txt -Encoding ascii
+
+      # --------------------------------------------------------
+      # 12. Installer dependencies
+      # --------------------------------------------------------
+
+      - name: Download and verify Microsoft VC++ Redistributable
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+
           $source = Join-Path $env:RUNNER_TEMP 'vc_redist.x64.exe'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $source
-          if (-not (Test-Path $source -PathType Leaf)) { throw 'VC++ Redistributable download failed.' }
-          if ((Get-Item $source).Length -lt 1000000) { throw 'VC++ Redistributable payload is unexpectedly small.' }
-          "VOIDONE_VC_REDIST_SOURCE=$source" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+          Invoke-WebRequest `
+            -UseBasicParsing `
+            -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' `
+            -OutFile $source `
+            -MaximumRetryCount 3 `
+            -RetryIntervalSec 5
+
+          if (-not (Test-Path $source -PathType Leaf)) {
+            throw 'VC++ Redistributable download failed.'
+          }
+
+          if ((Get-Item $source).Length -lt 1000000) {
+            throw 'VC++ Redistributable file is unexpectedly small.'
+          }
+
+          $signature = Get-AuthenticodeSignature $source
+
+          if ($signature.Status -ne 'Valid') {
+            throw "VC++ Redistributable signature is invalid: $($signature.Status)"
+          }
+
+          if ($signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'VC++ Redistributable publisher is not Microsoft.'
+          }
+
+          "VOIDONE_VC_REDIST_SOURCE=$source" |
+            Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # --------------------------------------------------------
+      # 13. NSIS installer
+      # --------------------------------------------------------
 
       - name: Build NSIS installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($path in @('packaging\windows\installer.nsi','assets\app-icon.ico','LICENSE')) {
-            if (-not (Test-Path $path -PathType Leaf)) { throw "Installer input is missing: $path" }
-          }
-          $installerScript = Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\installer.nsi'
-          makensis /V2 /DVERSION='${{ steps.version.outputs.value }}' /DWINDOWS_VERSION='${{ steps.version.outputs.windows_value }}' "/DVC_REDIST_SOURCE=$env:VOIDONE_VC_REDIST_SOURCE" $installerScript
-          if ($LASTEXITCODE -ne 0) { throw "NSIS failed: $LASTEXITCODE" }
-          if (-not (Test-Path dist\VoidOne-Setup-x64.exe -PathType Leaf)) { throw 'NSIS installer was not produced.' }
 
-      - name: Build portable ZIP from canonical payload
+          foreach ($path in @(
+            'packaging\windows\installer.nsi',
+            'assets\app-icon.ico',
+            'LICENSE'
+          )) {
+            if (-not (Test-Path $path -PathType Leaf)) {
+              throw "Installer input is missing: $path"
+            }
+          }
+
+          $installerScript = Join-Path $env:GITHUB_WORKSPACE `
+            'packaging\windows\installer.nsi'
+
+          makensis `
+            /V2 `
+            /DVERSION='${{ steps.version.outputs.value }}' `
+            /DWINDOWS_VERSION='${{ steps.version.outputs.windows_value }}' `
+            "/DVC_REDIST_SOURCE=$env:VOIDONE_VC_REDIST_SOURCE" `
+            $installerScript
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "NSIS failed: $LASTEXITCODE"
+          }
+
+          if (-not (Test-Path dist\VoidOne-Setup-x64.exe -PathType Leaf)) {
+            throw 'NSIS installer was not produced.'
+          }
+
+      # --------------------------------------------------------
+      # 14. Portable package
+      # --------------------------------------------------------
+
+      - name: Build portable ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Compress-Archive -Path package\* -DestinationPath dist\VoidOne-Portable-x64.zip -CompressionLevel Optimal -Force
-          if (-not (Test-Path dist\VoidOne-Portable-x64.zip -PathType Leaf)) { throw 'Portable ZIP was not produced.' }
 
-      - name: Upload tagged build artifact
-        if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@v7.0.1
+          Compress-Archive `
+            -Path package\* `
+            -DestinationPath dist\VoidOne-Portable-x64.zip `
+            -CompressionLevel Optimal `
+            -Force
+
+          if (-not (Test-Path dist\VoidOne-Portable-x64.zip -PathType Leaf)) {
+            throw 'Portable ZIP was not produced.'
+          }
+
+      - name: Generate release checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $files = @(
+            'VoidOne-Setup-x64.exe',
+            'VoidOne-Portable-x64.zip'
+          )
+
+          $lines = foreach ($name in $files) {
+            $path = Join-Path $env:GITHUB_WORKSPACE "dist\$name"
+
+            if (-not (Test-Path $path -PathType Leaf)) {
+              throw "Release file is missing: $name"
+            }
+
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
+
+            "$hash  $name"
+          }
+
+          $lines |
+            Set-Content dist\SHA256SUMS.txt -Encoding ascii
+
+      # --------------------------------------------------------
+      # 15. Final artifact
+      # --------------------------------------------------------
+
+      - name: Upload canonical build artifact
+        uses: actions/upload-artifact@v7
         with:
           name: VoidOne-${{ steps.version.outputs.value }}
           path: |
-            package
-            dist\VoidOne-Setup-x64.exe
-            dist\VoidOne-Portable-x64.zip
+            package/
+            dist/VoidOne-Setup-x64.exe
+            dist/VoidOne-Portable-x64.zip
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
 
-      - name: Upload non-tag installer artifact
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: VoidOne-${{ steps.version.outputs.value }}-Setup-x64
-          path: dist\VoidOne-Setup-x64.exe
-          if-no-files-found: error
-          retention-days: 14
 
-      - name: Upload non-tag portable artifact
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: VoidOne-${{ steps.version.outputs.value }}-Portable-x64
-          path: dist\VoidOne-Portable-x64.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload non-tag checksums artifact
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: VoidOne-${{ steps.version.outputs.value }}-SHA256
-          path: package\SHA256SUMS.csv
-          if-no-files-found: error
-          retention-days: 14
-
+  # ============================================================
+  # RELEASE
+  # ============================================================
 
   release:
     name: Publish GitHub Release
+
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+
+    needs:
+      - build
+
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+
     permissions:
       contents: write
       actions: read
 
     steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v5
-        with:
-          pattern: VoidOne-*
-          path: release
-          merge-multiple: true
 
-      - name: Validate release payload
+      - name: Checkout tagged source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release tag
         shell: bash
         run: |
           set -euo pipefail
+
+          git fetch origin main --no-tags
+
+          git merge-base --is-ancestor \
+            "$GITHUB_SHA" \
+            origin/main
+
+          echo "Release commit is reachable from main."
+
+      - name: Download exact build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: VoidOne-${{ needs.build.outputs.version }}
+          path: release
+
+      - name: Validate release payload and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+
           test -f release/dist/VoidOne-Setup-x64.exe
           test -f release/dist/VoidOne-Portable-x64.zip
+          test -f release/dist/SHA256SUMS.txt
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            release/dist/VoidOne-Setup-x64.exe
-            release/dist/VoidOne-Portable-x64.zip
+          cd release/dist
+
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gh release create "$GITHUB_REF_NAME" \
+            release/dist/VoidOne-Setup-x64.exe \
+            release/dist/VoidOne-Portable-x64.zip \
+            release/dist/SHA256SUMS.txt \
+            --verify-tag \
+            --generate-notes
