@@ -74,16 +74,24 @@ jobs:
               exit 1
             fi
             version="${REF_NAME#v}"
-            if [[ ! "$version" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            if [[ ! "$version" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$ ]]; then
               echo "::error::Tag '$REF_NAME' must match vX.Y.Z or vX.Y.Z-prerelease."
               exit 1
             fi
-            is_release=true
             if [[ "$version" == *-* ]]; then
+              prerelease="${version#*-}"
+              IFS='.' read -r -a identifiers <<< "$prerelease"
+              for identifier in "${identifiers[@]}"; do
+                if [[ "$identifier" =~ ^[0-9]+$ && "$identifier" =~ ^0[0-9]+$ ]]; then
+                  echo "::error::Numeric prerelease identifier '$identifier' must not contain leading zeroes."
+                  exit 1
+                fi
+              done
               is_prerelease=true
             else
               is_prerelease=false
             fi
+            is_release=true
           else
             version="0.0.0-dev.${COMMIT_SHA:0:7}"
             is_release=false
@@ -141,7 +149,7 @@ jobs:
 
       - name: Lint GitHub Actions workflows
         shell: bash
-        run: actionlint -no-color -shellcheck= -pyflakes=
+        run: actionlint -no-color -pyflakes=
 
   build:
     name: Build and unit test
@@ -432,15 +440,21 @@ jobs:
             throw 'windeployqt did not deploy any QML modules.'
           }
 
-          $header = (& dumpbin /headers 'package\VoidOne.exe' 2>&1) -join "`n"
-          if ($LASTEXITCODE -ne 0 -or $header -notmatch 'machine \(x64\)') {
-            throw 'VoidOne.exe is not an x64 MSVC binary.'
+          $peFiles = @(Get-ChildItem -LiteralPath 'package' -Recurse -File |
+            Where-Object { $_.Extension -in @('.exe', '.dll') })
+          if ($peFiles.Count -eq 0) { throw 'No PE binaries were found in the runtime payload.' }
+          foreach ($binary in $peFiles) {
+            $header = (& dumpbin /headers $binary.FullName 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $header -notmatch 'machine \(x64\)') {
+              throw "Payload binary is not a valid x64 PE image: $($binary.FullName)"
+            }
+            $dependents = (& dumpbin /dependents $binary.FullName 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect imports for $($binary.FullName)." }
+            if ($dependents -match '(?i)(VCRUNTIME140D|MSVCP140D|ucrtbased)\.dll') {
+              throw "Payload binary imports a Debug MSVC runtime: $($binary.FullName)"
+            }
           }
-
-          $dependents = (& dumpbin /dependents 'package\VoidOne.exe' 2>&1) -join "`n"
-          if ($dependents -match '(?i)(VCRUNTIME140D|MSVCP140D|ucrtbased)\.dll') {
-            throw 'VoidOne.exe depends on a debug MSVC runtime and cannot be shipped.'
-          }
+          Write-Host "Audited architecture and Debug CRT imports for $($peFiles.Count) PE binaries."
 
           $developmentExtensions = @('.pdb', '.lib', '.exp', '.obj', '.ilk', '.idb', '.map', '.a')
           $developmentFiles = @(Get-ChildItem -LiteralPath 'package' -Recurse -File |
@@ -806,6 +820,7 @@ jobs:
 
   graphics-diagnostics:
     name: Graphics diagnostics (${{ matrix.backend }}, non-blocking)
+    if: github.event_name == 'workflow_dispatch'
     needs: [prepare, build]
     continue-on-error: true
     strategy:
@@ -974,18 +989,21 @@ jobs:
           & pwsh -NoProfile -ExecutionPolicy Bypass -File $script @arguments
           if ($LASTEXITCODE -ne 0) { throw "Portable round-trip startup failed: $LASTEXITCODE" }
 
-      - name: Verify installer install, payload, and uninstall
+      - name: Verify installer install, launch, payload, and uninstall
         shell: pwsh
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-
           $installer = (Resolve-Path -LiteralPath 'release\VoidOne-Setup-x64.exe').Path
           $extract = Join-Path $env:RUNNER_TEMP 'voidone-portable-qa'
+          $installRoot = [System.IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'VoidOne-Installer-QA')).TrimEnd('\')
+          $runnerTemp = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\')
+          if (-not $installRoot.StartsWith(($runnerTemp + '\'), [System.StringComparison]::OrdinalIgnoreCase) -or
+              $installRoot.Equals($runnerTemp, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Refusing unsafe installer QA path: $installRoot" }
+          Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
           Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
           Expand-Archive -LiteralPath 'release\VoidOne-Portable-x64.zip' -DestinationPath $extract -Force
-
           function Get-TreeHashes {
             param([Parameter(Mandatory = $true)][string] $Root)
             $resolved = (Resolve-Path -LiteralPath $Root).Path
@@ -996,118 +1014,75 @@ jobs:
             }
             return $map
           }
-
           $uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VoidOne'
           $appKey = 'HKLM:\Software\VoidOne_app\VoidOne'
-          $installedRoot = $null
-          $uninstaller = $null
-
+          $uninstaller = Join-Path $installRoot 'Uninstall.exe'
+          $expectedExe = Join-Path $installRoot 'bin\VoidOne.exe'
+          $expectedProtocolCommand = '"' + $expectedExe + '" "%1"'
+          $expectedContextCommand = '"' + $expectedExe + '" "--game-path=%1"'
           try {
-            $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-            if ($install.ExitCode -ne 0) {
-              throw "Silent installer failed with exit code $($install.ExitCode)."
-            }
-
-            if (-not (Test-Path -LiteralPath $uninstallKey)) {
-              throw 'Silent installer did not register the uninstall entry.'
-            }
-
-            $installedRoot = (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation
-            if ([string]::IsNullOrWhiteSpace($installedRoot)) {
-              throw 'Installer did not record an InstallLocation.'
-            }
-
-            $recordedVersion = (Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion
-            if ($recordedVersion -ne $env:VERSION) {
-              throw "Installed version '$recordedVersion' does not match '$env:VERSION'."
-            }
-
-            $installedBin = Join-Path $installedRoot 'bin'
+            # NSIS requires /D=... to be the final command-line argument.
+            $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$installRoot" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Silent installer failed with exit code $($install.ExitCode)." }
+            if (-not (Test-Path -LiteralPath $uninstallKey)) { throw 'Silent installer did not register the uninstall entry.' }
+            $entry = Get-ItemProperty -LiteralPath $uninstallKey
+            if ([string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) { throw 'Installer did not record an InstallLocation.' }
+            $recordedRoot = [System.IO.Path]::GetFullPath([string]$entry.InstallLocation).TrimEnd('\')
+            if (-not $recordedRoot.Equals($installRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Installer escaped isolated QA directory: '$recordedRoot'." }
+            $recordedAppRoot = [System.IO.Path]::GetFullPath([string](Get-ItemProperty -LiteralPath $appKey).InstallDir).TrimEnd('\')
+            if (-not $recordedAppRoot.Equals($installRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Application registry path mismatch: '$recordedAppRoot'." }
+            if ($entry.DisplayVersion -ne $env:VERSION) { throw "Installed version '$($entry.DisplayVersion)' does not match '$env:VERSION'." }
+            $installedBin = Join-Path $installRoot 'bin'
             $installedExe = Join-Path $installedBin 'VoidOne.exe'
-            if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
-              throw "Installed application is missing: $installedExe"
-            }
-
+            if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) { throw "Installed application is missing: $installedExe" }
             $portableHashes = Get-TreeHashes -Root $extract
             $installedHashes = Get-TreeHashes -Root $installedBin
-            if ($portableHashes.Count -ne $installedHashes.Count) {
-              throw "Installed payload has $($installedHashes.Count) files, portable ZIP has $($portableHashes.Count)."
-            }
+            if ($portableHashes.Count -ne $installedHashes.Count) { throw "Installed payload has $($installedHashes.Count) files, portable ZIP has $($portableHashes.Count)." }
             foreach ($relative in $portableHashes.Keys) {
-              if (-not $installedHashes.ContainsKey($relative)) {
-                throw "Installed payload is missing: $relative"
-              }
-              if ($installedHashes[$relative] -ne $portableHashes[$relative]) {
-                throw "Installed payload hash mismatch: $relative"
-              }
+              if (-not $installedHashes.ContainsKey($relative)) { throw "Installed payload is missing: $relative" }
+              if ($installedHashes[$relative] -ne $portableHashes[$relative]) { throw "Installed payload hash mismatch: $relative" }
             }
-
-            if (-not (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\voidone')) {
-              throw 'Installer did not register the voidone protocol.'
+            foreach ($registryPath in @('Registry::HKEY_CLASSES_ROOT\voidone','Registry::HKEY_CLASSES_ROOT\.vone','Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile','Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne')) {
+              if (-not (Test-Path -LiteralPath $registryPath)) { throw "Installer did not create expected Windows integration: $registryPath" }
             }
-            if (-not (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\.vone')) {
-              throw 'Installer did not register the .vone file association.'
-            }
-            if (-not (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile')) {
-              throw 'Installer did not register the VoidOne.ProjectFile document class.'
-            }
-            if (-not (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne')) {
-              throw 'Installer did not register the Directory shell context menu.'
-            }
-
-            $uninstaller = Join-Path $installedRoot 'Uninstall.exe'
-            if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
-              throw 'Installer did not create Uninstall.exe.'
-            }
-
+            $startupScript = Join-Path $env:GITHUB_WORKSPACE 'scripts\ci\Test-VoidOneStartup.ps1'
+            $startupArgs = @('-ExePath',$installedExe,'-Iterations','1','-TimeoutSeconds','45','-SettleSeconds','5','-ExpectedVersion',$env:VERSION,'-ExpectedQtVersion',$env:QT_VERSION,'-DiagnosticsDirectory',(Join-Path $env:GITHUB_WORKSPACE 'package-qa-diagnostics\installed'))
+            & pwsh -NoProfile -ExecutionPolicy Bypass -File $startupScript @startupArgs
+            if ($LASTEXITCODE -ne 0) { throw "Installed application startup verification failed: $LASTEXITCODE" }
+            if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'Installer did not create Uninstall.exe.' }
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
-            if ($uninstall.ExitCode -ne 0) {
-              throw "Silent uninstaller failed with exit code $($uninstall.ExitCode)."
+            if ($uninstall.ExitCode -ne 0) { throw "Silent uninstaller failed with exit code $($uninstall.ExitCode)." }
+            for ($attempt=0; $attempt -lt 20 -and (Test-Path -LiteralPath $installRoot); $attempt++) { Start-Sleep -Milliseconds 250 }
+            if (Test-Path -LiteralPath $installRoot) { throw "Uninstaller left isolated install directory: $installRoot" }
+            if (Test-Path -LiteralPath $uninstallKey) { throw 'Uninstaller left uninstall registry entry.' }
+            if (Test-Path -LiteralPath $appKey) { throw 'Uninstaller left application registry entry.' }
+            foreach ($registryPath in @('Registry::HKEY_CLASSES_ROOT\voidone','Registry::HKEY_CLASSES_ROOT\.vone','Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile','Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne')) {
+              if (Test-Path -LiteralPath $registryPath) { throw "Uninstaller left Windows integration behind: $registryPath" }
             }
-
-            for ($attempt = 0; $attempt -lt 20 -and (Test-Path -LiteralPath $installedRoot); $attempt++) {
-              Start-Sleep -Milliseconds 250
-            }
-            if (Test-Path -LiteralPath $installedRoot) {
-              throw "Uninstaller left the installation directory behind: $installedRoot"
-            }
-            if (Test-Path -LiteralPath $uninstallKey) {
-              throw 'Uninstaller left the uninstall registry entry behind.'
-            }
-            if (Test-Path -LiteralPath $appKey) {
-              throw 'Uninstaller left the application registry entry behind.'
-            }
-            if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\voidone') {
-              throw 'Uninstaller left the voidone protocol registration behind.'
-            }
-            if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\.vone') {
-              throw 'Uninstaller left the .vone file association behind.'
-            }
-            if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile') {
-              throw 'Uninstaller left the VoidOne.ProjectFile document class behind.'
-            }
-            if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne') {
-              throw 'Uninstaller left the Directory shell context menu behind.'
-            }
-
-            Write-Host "Installer round trip passed: $($portableHashes.Count) payload files matched."
+            Write-Host "Installer round trip passed: $($portableHashes.Count) files matched; installed app launched; uninstall completed."
           } finally {
-            if ($uninstaller -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
-              try {
-                Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru | Out-Null
-              } catch {
-                Write-Warning "Cleanup uninstall failed: $($_.Exception.Message)"
+            if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
+              try { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru | Out-Null }
+              catch { Write-Warning "Cleanup uninstall failed: $($_.Exception.Message)" }
+            }
+            foreach ($key in @($uninstallKey,$appKey)) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue } }
+            $protocolCommandKey='Registry::HKEY_CLASSES_ROOT\voidone\shell\open\command'
+            if (Test-Path -LiteralPath $protocolCommandKey) {
+              if ((Get-Item -LiteralPath $protocolCommandKey).GetValue('') -eq $expectedProtocolCommand) { Remove-Item -LiteralPath 'Registry::HKEY_CLASSES_ROOT\voidone' -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+            $fileCommandKey='Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile\shell\open\command'
+            $fileExtensionKey='Registry::HKEY_CLASSES_ROOT\.vone'
+            if ((Test-Path -LiteralPath $fileCommandKey) -and (Test-Path -LiteralPath $fileExtensionKey)) {
+              if ((Get-Item -LiteralPath $fileCommandKey).GetValue('') -eq $expectedProtocolCommand -and (Get-Item -LiteralPath $fileExtensionKey).GetValue('') -eq 'VoidOne.ProjectFile') {
+                Remove-Item -LiteralPath $fileExtensionKey -Recurse -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath 'Registry::HKEY_CLASSES_ROOT\VoidOne.ProjectFile' -Recurse -Force -ErrorAction SilentlyContinue
               }
             }
-            if ($installedRoot -and (Test-Path -LiteralPath $installedRoot)) {
-              Remove-Item -LiteralPath $installedRoot -Recurse -Force -ErrorAction SilentlyContinue
+            $contextCommandKey='Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne\command'
+            if (Test-Path -LiteralPath $contextCommandKey) {
+              if ((Get-Item -LiteralPath $contextCommandKey).GetValue('') -eq $expectedContextCommand) { Remove-Item -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Directory\shell\VoidOne' -Recurse -Force -ErrorAction SilentlyContinue }
             }
-            if (Test-Path -LiteralPath $uninstallKey) {
-              Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
-            }
-            if (Test-Path -LiteralPath $appKey) {
-              Remove-Item -LiteralPath $appKey -Recurse -Force -ErrorAction SilentlyContinue
-            }
+            if (Test-Path -LiteralPath $installRoot) { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue }
           }
 
       - name: Upload package QA diagnostics
@@ -1169,6 +1144,12 @@ jobs:
           fi
 
           commit="$(git rev-parse --verify 'HEAD^{commit}')"
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Checked-out release commit does not match the workflow event SHA."
+            echo "Expected: $GITHUB_SHA"
+            echo "Actual:   $commit"
+            exit 1
+          fi
           if ! git show-ref --verify --quiet refs/remotes/origin/main; then
             echo "::error::origin/main is unavailable; cannot verify release tag ancestry."
             exit 1

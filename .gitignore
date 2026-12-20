@@ -29,6 +29,13 @@ Makefile
 *.jsc
 qmldir
 
+# Python generated artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
 # Test / coverage artifacts
 Testing/
 coverage/

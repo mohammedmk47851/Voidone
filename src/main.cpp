@@ -18,6 +18,7 @@
 #include <QThread>
 #include <QVariantMap>
 #include <QDebug>
+#include <QTimer>
 
 #include <exception>
 #include <cstdlib>
@@ -121,18 +122,32 @@ bool writeBootstrapMarker()
     QMutexLocker locker(&g_logMutex);
     if (!g_logFile.isOpen())
         return false;
-
     static const QByteArray marker = "[Bootstrap] VoidOne process starting.\n";
-    if (g_logFile.write(marker) != marker.size())
+    if (g_logFile.write(marker) != marker.size() || !g_logFile.flush())
         return false;
-    if (!g_logFile.flush())
-        return false;
-
     const QString markerPath = QDir(logDirectoryPath()).filePath("voidone_bootstrap.ok");
     QFile markerFile(markerPath);
     if (!markerFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
         return false;
     static const QByteArray status = "VoidOne bootstrap reached.\n";
+    if (markerFile.write(status) != status.size())
+        return false;
+    return markerFile.flush();
+}
+
+bool writeEventLoopMarker()
+{
+    QMutexLocker locker(&g_logMutex);
+    if (!g_logFile.isOpen())
+        return false;
+    static const QByteArray logLine = "[Lifecycle] Qt event loop entered.\n";
+    if (g_logFile.write(logLine) != logLine.size() || !g_logFile.flush())
+        return false;
+    const QString markerPath = QDir(logDirectoryPath()).filePath("voidone_event_loop.ok");
+    QFile markerFile(markerPath);
+    if (!markerFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+        return false;
+    static const QByteArray status = "VoidOne Qt event loop entered.\n";
     if (markerFile.write(status) != status.size())
         return false;
     return markerFile.flush();
@@ -333,6 +348,11 @@ int main(int argc, char *argv[])
             qCritical() << "[UI-FATAL] No root QML object was created.";
             return -1;
         }
+
+        QTimer::singleShot(0, &app, []() {
+            if (!writeEventLoopMarker())
+                qCritical() << "[CRITICAL] Failed to write the Qt event-loop marker.";
+        });
 
         QObject::connect(&app, &QCoreApplication::aboutToQuit, [&]() {
             qInfo() << "[Lifecycle] Shutdown sequence initiated.";

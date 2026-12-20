@@ -50,8 +50,8 @@ NSIS installer + portable ZIP + SHA256SUMS.txt
     └── SHA256SUMS.txt
     │
     ▼
-Artifact verification (checksums, metadata, headless startup,
-portable round trip, silent install/uninstall round trip)
+Artifact verification (checksums, metadata, post-event-loop startup,
+portable round trip, isolated install/launch/uninstall round trip)
     │
     ▼
 CI gate (all required jobs must succeed)
@@ -82,7 +82,7 @@ Publication is allowed only when all of the following hold:
 - `SHA256SUMS.txt` verifies for both distributables;
 - build provenance attestations are created for the installer and portable ZIP before publication.
 
-`graphics-diagnostics` runs as non-blocking diagnostic evidence and is not a release blocker. Publication uses the first-party `gh release create --verify-tag --generate-notes`, with `contents: write`, `id-token: write`, and `attestations: write` limited to the release job. A tag on an unrelated or unreachable commit is rejected even if its build passed.
+`graphics-diagnostics` runs only on manual workflow dispatch as non-blocking diagnostic evidence and is not a release blocker. Publication uses the first-party `gh release create --verify-tag --generate-notes`, with `contents: write`, `id-token: write`, and `attestations: write` limited to the release job. A tag on an unrelated or unreachable commit is rejected even if its build passed.
 
 ## Pre-release checklist
 
@@ -96,7 +96,8 @@ Before creating a release tag:
 - [ ] Installer metadata matches the Git tag.
 - [ ] Portable ZIP contains the application and required Qt runtime.
 - [ ] `SHA256SUMS.txt` matches both distributables.
-- [ ] Headless startup, portable round-trip, and silent install/uninstall verification pass.
+- [ ] Headless startup reaches the Qt event loop, and portable round-trip passes.
+- [ ] Installer QA uses an isolated temporary path, launches the installed executable, and completes silent uninstall.
 - [ ] The tag commit is on `main` or the intended `release/*` branch.
 - [ ] Release notes and provenance attestation are reviewed after GitHub generates them.
 

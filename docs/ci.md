@@ -49,11 +49,13 @@ prepare ──┬── lint
 | `ci-gate` | `ubuntu-24.04` | Single required status check for branch protection |
 | `release` | `ubuntu-24.04` | Publish a GitHub Release, only for validated tags |
 
-`graphics-diagnostics` uses `continue-on-error` and is deliberately excluded
-from `ci-gate`. A graphics backend that cannot initialize on a headless runner
-is useful diagnostic evidence, but it is not a release blocker. The blocking
-runtime check uses the offscreen platform and the application's default Qt
-Quick backend.
+`graphics-diagnostics` uses `continue-on-error`, runs only for
+`workflow_dispatch`, and is deliberately excluded from `ci-gate`. This keeps
+four additional Windows runner instances off ordinary pushes and pull requests.
+A graphics backend that cannot initialize on a headless runner is useful
+diagnostic evidence, but it is not a release blocker. The blocking runtime
+check uses the offscreen platform and the application's default Qt Quick
+backend.
 
 ## 3. Versioning
 
@@ -71,7 +73,9 @@ The exact rule is enforced by `prepare`:
 - three numeric components, no leading zeros;
 - each numeric component must be `<= 65535` for the Windows version resource;
 - an optional prerelease suffix made of dot-separated ASCII alphanumeric
-  identifiers (for example `-rc.1` or `-beta.2`);
+  or hyphenated identifiers (for example `-rc.1`, `-beta.2`, or
+  `-preview-build.3`);
+- numeric prerelease identifiers cannot contain leading zeroes;
 - build metadata (`+...`) and empty prerelease identifiers are rejected.
 
 Examples: `v1.2.3`, `v1.2.3-rc.1`, `v2.0.0-beta.2`.
@@ -214,7 +218,7 @@ The build job stages `package/` once:
 4. copy the exact x64 MSVC runtime DLLs from `VCToolsRedistDir`;
 5. verify the required DLLs, platform plugins, SQLite driver, and deployed QML
    modules;
-6. verify the executable is an x64 MSVC binary with `dumpbin /headers`;
+6. verify every shipped EXE and DLL is an x64 PE image and scan each image's import table for Debug CRT dependencies with `dumpbin`;
 7. write `build/artifacts/package-manifest.csv` with a SHA-256 for every file;
 8. upload `package/` as the `voidone-package` artifact and the manifest as
    `voidone-package-manifest`.
@@ -292,7 +296,7 @@ times with `QT_QPA_PLATFORM=offscreen`. For each iteration it:
 
 1. clears the per-user VoidOne logs, lock file, and (on the first iteration) the
    database;
-2. starts `VoidOne.exe` and waits for the `voidone_bootstrap.ok` marker;
+2. starts `VoidOne.exe` and waits for `voidone_event_loop.ok`, written by a queued Qt callback after `app.exec()` enters the event loop;
 3. waits for database initialization and the SQLite file;
 4. lets the application settle so delayed QML or renderer failures surface;
 5. fails on fatal markers such as `[UI-FATAL]`, `[FATAL]`,
@@ -322,14 +326,13 @@ or merge.
 
 ### Installer round trip (`package-qa`)
 
-The package QA job also runs `VoidOne-Setup-x64.exe /S`, checks the uninstall
-registry entry and recorded version, compares the SHA-256 of every installed
-file under `<install>\bin` with the portable ZIP payload, checks the protocol,
-`.vone`, `VoidOne.ProjectFile`, and `Directory\shell\VoidOne` registrations, then
-runs `Uninstall.exe /S` and verifies that the installation directory and all of
-those registry entries were removed. The job cleans up the installation in a
-`finally` block so a failed assertion does not poison later checks on the same
-ephemeral runner.
+The package QA job installs into a dedicated child directory of `RUNNER_TEMP`,
+verifies the registry's recorded path exactly matches that directory, compares
+every installed payload hash with the portable ZIP, and launches the installed
+executable through the startup harness. It then runs `Uninstall.exe /S` and
+verifies the installation directory and Windows integration entries are gone.
+Cleanup only recursively removes the exact temporary directory created by the
+test; it never trusts a path read from Registry.
 
 ### Graphics diagnostics (`graphics-diagnostics`)
 

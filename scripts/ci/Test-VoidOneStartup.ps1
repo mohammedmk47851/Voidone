@@ -4,10 +4,9 @@
     reaches its Qt event loop, and does not report a fatal startup error.
 
 .DESCRIPTION
-    The script launches VoidOne.exe, waits for the bootstrap marker that main.cpp
-    writes before constructing QGuiApplication, allows the Qt Quick scene to
-    settle, and then asserts that the process is still alive and that the
-    startup log contains no fatal markers.
+    The script waits for a marker written from a QTimer callback after
+    app.exec() has entered Qt's event loop, verifies database initialization,
+    then checks the process remains alive without fatal startup markers.
 
     VoidOne stores diagnostics in %LOCALAPPDATA%\VoidOne_app\VoidOne\logs and its
     database in %APPDATA%\VoidOne_app\VoidOne. QStandardPaths resolves those
@@ -26,7 +25,7 @@
     Number of sequential cold starts to verify. Defaults to 1.
 
 .PARAMETER TimeoutSeconds
-    Maximum time to wait for the bootstrap marker. Defaults to 30.
+    Maximum time to wait for the Qt event-loop marker. Defaults to 30.
 
 .PARAMETER SettleSeconds
     Time to let the application run after the marker appears so that delayed
@@ -164,6 +163,7 @@ $roamingRoot = Join-Path $env:APPDATA 'VoidOne_app\VoidOne'
 $logDirectory = Join-Path $localRoot 'logs'
 $logFile = Join-Path $logDirectory 'voidone_enterprise.log'
 $markerFile = Join-Path $logDirectory 'voidone_bootstrap.ok'
+$eventLoopMarkerFile = Join-Path $logDirectory 'voidone_event_loop.ok'
 $lockFile = Join-Path $roamingRoot 'voidone_enterprise.lock'
 $databaseFile = Join-Path $roamingRoot 'voidone.db'
 
@@ -212,6 +212,7 @@ for ($iteration = 1; $iteration -le $Iterations; $iteration++) {
             break
         }
         if ((Test-Path -LiteralPath $markerFile -PathType Leaf) -and
+            (Test-Path -LiteralPath $eventLoopMarkerFile -PathType Leaf) -and
             (Test-Path -LiteralPath $logFile -PathType Leaf)) {
             $started = $true
             break
@@ -230,7 +231,7 @@ for ($iteration = 1; $iteration -le $Iterations; $iteration++) {
         Stop-VoidOneProcess -Process $process
         Copy-Diagnostics -Source $logDirectory -Destination $DiagnosticsDirectory -Prefix "iteration-$iteration"
         $process.Dispose()
-        throw "VoidOne did not reach its bootstrap marker within $TimeoutSeconds seconds."
+        throw "VoidOne did not enter the Qt event loop within $TimeoutSeconds seconds."
     }
 
     $databaseReady = $false
@@ -258,6 +259,13 @@ for ($iteration = 1; $iteration -le $Iterations; $iteration++) {
         }
 
         Start-Sleep -Milliseconds 250
+    }
+
+    if (-not (Test-Path -LiteralPath $eventLoopMarkerFile -PathType Leaf)) {
+        Copy-Diagnostics -Source $logDirectory -Destination $DiagnosticsDirectory -Prefix "iteration-$iteration"
+        Stop-VoidOneProcess -Process $process
+        $process.Dispose()
+        throw 'VoidOne did not create the post-event-loop marker.'
     }
 
     if (-not $databaseReady) {
@@ -347,8 +355,8 @@ for ($iteration = 1; $iteration -le $Iterations; $iteration++) {
     $process.Dispose()
 
     Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue
-    Write-Host "Iteration $iteration reached the event loop and was stopped cleanly."
+    Write-Host "Iteration $iteration entered the Qt event loop and was stopped cleanly."
 }
 
 Write-Section 'Startup verification passed'
-Write-Host "$Iterations iteration(s) reached the Qt event loop without fatal startup errors."
+Write-Host "$Iterations iteration(s) entered the Qt event loop without fatal startup errors."
