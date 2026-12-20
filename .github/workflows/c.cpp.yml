@@ -261,13 +261,12 @@ jobs:
           Write-Host "MSVC redist  : $env:VCToolsRedistDir"
           Write-Host "Ninja        : $(& ninja --version)"
 
-      # Pin Python explicitly: install-qt-action's internal setup-python
-      # currently resolves to the newest available release (3.15), which can
-      # be ahead of aqtinstall/its dependency compatibility. Keep aqt on 3.13.
-      - name: Set up Python 3.13 for aqtinstall
+      # aqtinstall's current master test matrix covers Python 3.14, and
+      # py7zr 1.1.4 declares Python 3.14 support. Avoid untested Python 3.15.
+      - name: Set up Python 3.14 for aqtinstall
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.13'
+          python-version: '3.14'
           check-latest: false
 
       - name: Install Qt ${{ env.QT_VERSION }}
