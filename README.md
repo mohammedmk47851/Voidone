@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <b>C++23</b> • <b>Qt 6.11.2</b> • <b>QML / Qt Quick</b> • <b>SQLite</b> • <b>CMake</b> • <b>Ninja</b>
+  <b>C++23</b> • <b>Qt 6.12.1</b> • <b>QML / Qt Quick</b> • <b>SQLite</b> • <b>CMake</b> • <b>Ninja</b>
 </p>
 
 <p><b>Windows x64 — Primary Release Platform</b> • <b>VoidOne Community License v1.0</b></p>
@@ -89,7 +89,7 @@ VoidOne is in **active experimental development**. The repository and CI configu
 | Technology | Role |
 |---|---|
 | C++23 | Native application and systems development |
-| Qt 6.11.2 | Application framework |
+| Qt 6.12.1 | Application framework |
 | QML / Qt Quick | User interface |
 | SQLite | Local persistence |
 | CMake 3.25+ | Build system |
@@ -176,23 +176,24 @@ See [`docs/engineering/ai-repair.md`](docs/engineering/ai-repair.md).
 
 Windows is currently the primary release platform. The CI pipeline performs:
 
-1. Source checkout and toolchain setup
+1. Source checkout and toolchain provisioning
 2. Git-tag/dev version resolution
 3. CMake configuration and Release build
 4. Automated tests
-5. Qt runtime deployment
-6. Installer input validation
-7. NSIS installer generation
-8. Optional Authenticode signing
-9. Portable ZIP generation
-10. Artifact upload
-11. GitHub Release publication for tags
-12. CI notifications
+5. Canonical Qt/MSVC runtime payload staging
+6. NSIS installer generation
+7. Portable ZIP and SHA-256 checksum generation
+8. Installer metadata, checksum, and headless-startup verification
+9. Artifact upload
+10. GitHub Release publication for validated version tags
 
 Release artifacts:
 
 - `VoidOne-Setup-x64.exe`
 - `VoidOne-Portable-x64.zip`
+- `SHA256SUMS.txt`
+
+Code signing is not configured in CI; published binaries are unsigned.
 
 See [`docs/release/windows.md`](docs/release/windows.md) for the release checklist.
 
@@ -229,6 +230,7 @@ See [`docs/build.md`](docs/build.md) for requirements, Qt setup, packaging, and 
 ## 📚 Documentation
 
 - [Build Guide](docs/build.md)
+- [CI/CD Architecture](docs/ci.md)
 - [Architecture Overview](docs/architecture/overview.md)
 - [Windows Release Engineering](docs/release/windows.md)
 - [AI-Assisted Code Repair](docs/engineering/ai-repair.md)

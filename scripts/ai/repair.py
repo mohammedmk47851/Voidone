@@ -6,10 +6,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-import requests
+from scripts.ai.http import MAX_RESPONSE, request_json
 
 
-MAX_RESPONSE = 180000
 EXPERIENTIAL_PROVIDERS = {"experiential", "experiential-labs", "experiential_labs", "explabs"}
 DEFAULT_BASE_URL = "https://api.experientiallabs.ai/v1"
 DEFAULT_MODELS = {
@@ -53,8 +52,15 @@ Qt deployment, NSIS/WiX/MSI and artifact publication.
 Diagnose the actual root cause and propose the smallest production-safe patch.
 Prefer fixing configuration, packaging, workflow ordering, paths, tool versions,
 artifact contracts and validation rather than changing application code.
-Never disable tests/security, add telemetry, credentials, destructive commands,
-or modify .ai/ or scripts/ai/ infrastructure.
+
+The patch may only touch paths permitted by .ai/policies/allowed-paths.yml:
+cmake/, installer/, packaging/, src/, CMakeLists.txt, CMakePresets.json, and
+top-level *.nsi, *.nsh, *.wxs, *.wxi, *.ps1, *.bat, *.cmd, *.yml, or *.yaml.
+Never modify .github/, .ai/, .gitmodules, scripts/ai/, scripts/ci/,
+scripts/validation/, scripts/reporting/, scripts/requirements-ai-repair.txt,
+or any test file. Never disable tests/security, add telemetry, credentials, or
+destructive commands. If the correct fix requires a forbidden path, return
+NO_FIX instead of a patch that will be rejected.
 
 Return ONLY JSON with:
 {{"status":"PATCH|NO_FIX","diagnosis":"...","confidence":0-100,"patch":"unified git diff"}}
@@ -85,14 +91,16 @@ def _experiential_config() -> tuple[str, str]:
 
 def _experiential_models() -> set[str]:
     base_url, key = _experiential_config()
-    response = requests.get(
+    data = request_json(
+        "GET",
         f"{base_url}/models",
         headers={"Authorization": f"Bearer {key}"},
         timeout=30,
     )
-    response.raise_for_status()
-    data = response.json()
-    return {str(item.get("id", "")) for item in data.get("data", []) if isinstance(item, dict)}
+    entries = data.get("data", [])
+    if not isinstance(entries, list):
+        raise RuntimeError("Experiential model catalog response is malformed.")
+    return {str(item.get("id", "")) for item in entries if isinstance(item, dict)}
 
 
 def _experiential_call(model: str, prompt: str) -> dict[str, Any]:
@@ -103,15 +111,20 @@ def _experiential_call(model: str, prompt: str) -> dict[str, Any]:
 
     # Experiential's official quickstart recommends a minimal OpenAI-compatible
     # request. In particular, some Claude routes reject sampling parameters.
-    response = requests.post(
+    data = request_json(
+        "POST",
         f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+        headers={"Authorization": f"Bearer {key}"},
+        payload={"model": model, "messages": [{"role": "user", "content": prompt}]},
         timeout=180,
     )
-    response.raise_for_status()
-    data = response.json()
-    text = data["choices"][0]["message"]["content"]
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError("Experiential chat response is malformed.")
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        raise RuntimeError("Experiential chat response has no message object.")
+    text = message.get("content")
     if isinstance(text, list):
         text = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in text)
     return _json(str(text)[:MAX_RESPONSE])

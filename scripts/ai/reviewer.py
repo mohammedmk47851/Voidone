@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-import requests
+from scripts.ai.http import request_json
 
 DEFAULT_BASE_URL = "https://api.experientiallabs.ai/v1"
 DEFAULT_REVIEW_MODEL = "gpt-5.6-luna"
@@ -40,6 +40,12 @@ destructive commands, disabled tests, unsafe artifact handling, broken Windows
 packaging, invalid YAML, invalid NSIS/WiX, or a patch that does not plausibly fix
 the failure. The product remains C++23/Qt6; Python changes are tooling only.
 
+The patch must stay inside the allowlist in .ai/policies/allowed-paths.yml:
+cmake/, installer/, packaging/, src/, CMakeLists.txt, CMakePresets.json, and
+top-level *.nsi, *.nsh, *.wxs, *.wxi, *.ps1, *.bat, *.cmd, *.yml, or *.yaml.
+Changes to .github/, .ai/, .gitmodules, scripts/*, or any test file are
+forbidden and must be rejected even when they appear to fix the failure.
+
 Return ONLY JSON:
 {{"decision":"APPROVE|REJECT","confidence":0-100,"reason":"..."}}
 
@@ -55,14 +61,16 @@ PATCH:
 
 
 def _experiential_models(base_url: str, key: str) -> set[str]:
-    response = requests.get(
+    data = request_json(
+        "GET",
         f"{base_url}/models",
         headers={"Authorization": f"Bearer {key}"},
         timeout=30,
     )
-    response.raise_for_status()
-    data = response.json()
-    return {str(item.get("id", "")) for item in data.get("data", []) if isinstance(item, dict)}
+    entries = data.get("data", [])
+    if not isinstance(entries, list):
+        raise RuntimeError("Experiential model catalog response is malformed.")
+    return {str(item.get("id", "")) for item in entries if isinstance(item, dict)}
 
 
 def review(repo: Path, log: str, patch: str, diagnosis: dict[str, Any], policy: Any) -> tuple[bool, str]:
@@ -81,15 +89,20 @@ def review(repo: Path, log: str, patch: str, diagnosis: dict[str, Any], policy: 
         # Keep this request minimal. Experiential documents that some Claude
         # routes reject explicit sampling parameters, so the reviewer sends only
         # model + messages and lets the gateway/model defaults apply.
-        response = requests.post(
+        data = request_json(
+            "POST",
             f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            json={"model": model, "messages": [{"role": "user", "content": _review_prompt(log, diagnosis, patch)}]},
+            headers={"Authorization": f"Bearer {key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": _review_prompt(log, diagnosis, patch)}]},
             timeout=150,
         )
-        response.raise_for_status()
-        data = response.json()
-        text = data["choices"][0]["message"]["content"]
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            return False, "Independent reviewer returned a malformed response."
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            return False, "Independent reviewer returned no message."
+        text = message.get("content")
         if isinstance(text, list):
             text = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in text)
         result = _parse(str(text))

@@ -21,10 +21,13 @@ Pull-request and non-tag builds do not publish releases and use an ephemeral dev
 ## Pipeline
 
 ```text
-Git tag / PR
+Git tag / branch / PR
     │
     ▼
-Version resolution
+Version resolution (strict semver tag validation for releases)
+    │
+    ▼
+Workflow lint
     │
     ▼
 CMake configure + build
@@ -33,34 +36,53 @@ CMake configure + build
 CTest validation
     │
     ▼
-windeployqt packaging
+windeployqt canonical payload
     │
     ├── VoidOne.exe
     ├── Qt runtime/plugins
     └── Windows platform plugin
     │
     ▼
-NSIS installer
+NSIS installer + portable ZIP + SHA256SUMS.txt
     │
     ├── VoidOne-Setup-x64.exe
-    └── VoidOne-Portable-x64.zip
+    ├── VoidOne-Portable-x64.zip
+    └── SHA256SUMS.txt
     │
     ▼
-Optional Authenticode signing
+Artifact verification (checksums, metadata, headless startup,
+portable round trip, silent install/uninstall round trip)
     │
     ▼
-Artifact validation
+CI gate (all required jobs must succeed)
     │
     ▼
-GitHub Release publication (tags only)
+Release gate (tag ref + commit reachable from main or release/*)
+    │
+    ▼
+Build provenance attestation + GitHub Release publication
+(validated tags only, first-party gh CLI)
 ```
 
 ## Release artifacts
 
 - `VoidOne-Setup-x64.exe` — full Windows installer.
 - `VoidOne-Portable-x64.zip` — portable application package.
+- `SHA256SUMS.txt` — SHA-256 checksums for both distributables.
 
-The installer and portable package are generated from the same staged `package/` directory to minimize divergence between distribution formats.
+The installer and portable package are generated from the same staged `package/` directory to minimize divergence between distribution formats. The package job downloads the VC++ Redistributable, verifies its Authenticode signature and Microsoft signer, and embeds it through the required `/DVC_REDIST_SOURCE` compile-time define; the installer has no runtime download path.
+
+## Release gates
+
+Publication is allowed only when all of the following hold:
+
+- the ref is a tag matching `vMAJOR.MINOR.PATCH[-PRERELEASE]` with each numeric component `<= 65535`;
+- `prepare`, `lint`, `build`, `package`, `runtime-qa`, and `package-qa` all succeed, and the aggregate `ci-gate` reports success;
+- the tag commit is reachable from `origin/main` or an `origin/release/*` branch (verified against full Git history in the release job);
+- `SHA256SUMS.txt` verifies for both distributables;
+- build provenance attestations are created for the installer and portable ZIP before publication.
+
+`graphics-diagnostics` runs as non-blocking diagnostic evidence and is not a release blocker. Publication uses the first-party `gh release create --verify-tag --generate-notes`, with `contents: write`, `id-token: write`, and `attestations: write` limited to the release job. A tag on an unrelated or unreachable commit is rejected even if its build passed.
 
 ## Pre-release checklist
 
@@ -73,8 +95,12 @@ Before creating a release tag:
 - [ ] Installer input preflight passes.
 - [ ] Installer metadata matches the Git tag.
 - [ ] Portable ZIP contains the application and required Qt runtime.
-- [ ] Signing secrets are configured if release signing is required.
-- [ ] Release notes are reviewed after GitHub generates them.
+- [ ] `SHA256SUMS.txt` matches both distributables.
+- [ ] Headless startup, portable round-trip, and silent install/uninstall verification pass.
+- [ ] The tag commit is on `main` or the intended `release/*` branch.
+- [ ] Release notes and provenance attestation are reviewed after GitHub generates them.
+
+Release signing is not configured in CI. Do not describe published binaries as signed.
 
 ## Versioning rules
 
