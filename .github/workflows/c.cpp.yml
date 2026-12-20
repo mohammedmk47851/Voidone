@@ -261,6 +261,15 @@ jobs:
           Write-Host "MSVC redist  : $env:VCToolsRedistDir"
           Write-Host "Ninja        : $(& ninja --version)"
 
+      # Pin Python explicitly: install-qt-action's internal setup-python
+      # currently resolves to the newest available release (3.15), which can
+      # be ahead of aqtinstall/its dependency compatibility. Keep aqt on 3.13.
+      - name: Set up Python 3.13 for aqtinstall
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          check-latest: false
+
       - name: Install Qt ${{ env.QT_VERSION }}
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
@@ -269,7 +278,7 @@ jobs:
           target: desktop
           cache: true
           cache-key-prefix: voidone-qt
-          setup-python: true
+          setup-python: false
           # aqtinstall 3.3.0 cannot install Qt 6.11+ on Windows. Pin the
           # upstream commit that adds Qt 6.12 support and 7z archive detection;
           # aqtinstall requires py7zr >= 1.1.3, so pin a compatible release too.
