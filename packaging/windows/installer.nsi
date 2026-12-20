@@ -505,20 +505,20 @@ Section "Uninstall"
     RMDir "${START_MENU_DIR}"
 
     ReadRegStr $0 HKCR "${PROTOCOL_SCHEME}\shell\open\command" ""
-    StrCmp $0 "$\" ${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_protocol_done
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_protocol_done
     DeleteRegKey HKCR "${PROTOCOL_SCHEME}"
 uninstaller_protocol_done:
 
     ReadRegStr $0 HKCR ".${FILE_EXT}" ""
     StrCmp $0 "${APP_NAME}.ProjectFile" 0 uninstaller_fileassoc_done
     ReadRegStr $0 HKCR "${APP_NAME}.ProjectFile\shell\open\command" ""
-    StrCmp $0 "$\" ${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_fileassoc_done
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_fileassoc_done
     DeleteRegKey HKCR "${APP_NAME}.ProjectFile"
     DeleteRegKey HKCR ".${FILE_EXT}"
 uninstaller_fileassoc_done:
 
     ReadRegStr $0 HKCR "Directory\shell\VoidOne\command" ""
-    StrCmp $0 "$\" ${APP_EXE_PATH}$\" $\"--game-path=%1$\"" 0 uninstaller_context_done
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"--game-path=%1$\"" 0 uninstaller_context_done
     DeleteRegKey HKCR "Directory\shell\VoidOne"
 uninstaller_context_done:
 
