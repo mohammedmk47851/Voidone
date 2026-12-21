@@ -422,6 +422,12 @@ Function SystemCheckPage
     ${If} $RepairMode == "1"
         Abort
     ${EndIf}
+
+    ; Silent package verification has no interactive dialog host. Skip this
+    ; presentation-only page instead of calling nsDialogs::Create, which
+    ; returns "error" in silent mode and aborts the installer.
+    IfSilent system_check_page_done
+
     !insertmacro MUI_HEADER_TEXT "System check" "Verify that this PC is ready for VoidOne."
     nsDialogs::Create 1018
     Pop $SystemCheckDialog
@@ -461,6 +467,8 @@ Function SystemCheckPage
         ${NSD_SetText} $SystemCheckLabel "Existing installation detected: VoidOne $0 — this installer will upgrade it in place."
     ${EndIf}
     nsDialogs::Show
+
+system_check_page_done:
 FunctionEnd
 
 Function SystemCheckPageLeave
