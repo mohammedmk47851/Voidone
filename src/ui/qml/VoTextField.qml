@@ -55,7 +55,7 @@ Item {
             placeholderText: field.placeholder
             placeholderTextColor: Theme.color.textTertiary
             selectionColor: Theme.color.accent
-            selectedTextColor: Theme.color.onAccent
+            selectedTextColor: Theme.color.textOnAccent
             font.family: Theme.type.family
             font.pixelSize: Theme.type.body
             horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
