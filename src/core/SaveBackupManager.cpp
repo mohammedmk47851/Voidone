@@ -69,7 +69,7 @@ bool pathsOverlap(const QString &firstPath, const QString &secondPath)
     const QStringList firstParts = components(first);
     const QStringList secondParts = components(second);
 
-    auto isSameOrChild = [sensitivity](const QStringList &path, const QStringList &parent) {
+    auto isSameOrChild = [](const QStringList &path, const QStringList &parent) {
         if (path.size() < parent.size())
             return false;
         for (qsizetype i = 0; i < parent.size(); ++i) {
