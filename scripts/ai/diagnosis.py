@@ -49,19 +49,32 @@ def diagnose(repo: Path, log: str) -> dict[str, Any]:
         "workflow_files": _files(repo, (".yml", ".yaml")),
         "package_files": _files(repo, (".nsi", ".nsh", ".wxs", ".wxi", ".wixproj")),
         "cmake_files": _files(repo, (".cmake",)),
+        "source_files": _files(repo, (".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".qml")),
         "evidence": log[-12000:],
     }
 
 
 def collect_context(repo: Path, diagnosis: dict[str, Any], limit: int = 70000) -> str:
+    evidence = str(diagnosis.get("evidence", ""))
+    referenced = re.findall(
+        r"(?<![A-Za-z0-9_./-])(?:[A-Za-z0-9_.@+-]+/)*[A-Za-z0-9_.@+-]+\.(?:cpp|cc|cxx|c|h|hpp|qml|cmake|yml|yaml|nsi|nsh|wxs|wxi)(?=[:\s),]|$)",
+        evidence,
+        flags=re.IGNORECASE,
+    )
+    source_files = list(diagnosis.get("source_files", []))
+    # Prioritize files named in the failing compiler/linker output, then a
+    # bounded representative set of source and QML files for cross-file context.
     candidates = [
-        "CMakeLists.txt", "CPackConfig.cmake", "CMakePresets.json",
+        *referenced,
+        "CMakeLists.txt", "CMakePresets.json",
         *diagnosis.get("workflow_files", []),
         *diagnosis.get("package_files", []),
         *diagnosis.get("cmake_files", []),
+        *source_files[:80],
     ]
     seen: set[str] = set()
     chunks: list[str] = []
+    total = 0
     for rel in candidates:
         rel = rel.replace("\\", "/")
         if rel in seen or rel.startswith(".git/"):
@@ -71,10 +84,13 @@ def collect_context(repo: Path, diagnosis: dict[str, Any], limit: int = 70000) -
         if not p.is_file():
             continue
         try:
-            data = p.read_text(encoding="utf-8", errors="replace")[:14000]
+            data = p.read_text(encoding="utf-8", errors="replace")[:9000]
         except OSError:
             continue
-        chunks.append(f"=== {rel} ===\n{data}")
-        if sum(map(len, chunks)) >= limit:
+        chunk = f"=== {rel} ===\n{data}"
+        remaining = limit - total
+        if remaining <= 0:
             break
+        chunks.append(chunk[:remaining])
+        total += min(len(chunk), remaining)
     return "\n\n".join(chunks)[:limit]
