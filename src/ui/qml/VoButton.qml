@@ -107,7 +107,7 @@ Button {
                     if (!control.enabled)
                         return Theme.color.textTertiary
                     if (control.isPrimary || control.isDanger)
-                        return Theme.color.onAccent
+                        return Theme.color.textOnAccent
                     if (control.isGhost)
                         return control.hovered ? Theme.color.textPrimary
                                                : Theme.color.textSecondary
