@@ -14,21 +14,16 @@ import QtCore
   The language choice is persisted per Windows user through QtCore's Settings
   type, which is the same mechanism the previous backup view used.
 */
-QtObject {
+Settings {
     id: loc
+    category: "ui"
 
-    Settings {
-        id: store
-        category: "ui"
-        property string language: "en"
-    }
-
-    readonly property string language: store.language
+    property string language: "en"
     readonly property bool isPersian: language === "fa"
     readonly property bool rtl: isPersian
 
     function setLanguage(code) {
-        store.language = (code === "fa") ? "fa" : "en"
+        language = (code === "fa") ? "fa" : "en"
     }
 
     function toggleLanguage() {
