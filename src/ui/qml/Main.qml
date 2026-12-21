@@ -153,7 +153,7 @@ ApplicationWindow {
         button: Theme.color.raised
         buttonText: Theme.color.textPrimary
         highlight: Theme.color.accent
-        highlightedText: Theme.color.onAccent
+        highlightedText: Theme.color.textOnAccent
         mid: Theme.color.borderStrong
         dark: Theme.color.inset
         light: Theme.color.borderSubtle
