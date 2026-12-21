@@ -189,6 +189,7 @@ def main() -> int:
     parser.add_argument("--repo", default=".")
     parser.add_argument("--stage", choices=("generate", "validate"), default="generate")
     parser.add_argument("--policy-root", help="Trusted policy directory (defaults to the repo root)")
+    parser.add_argument("--expected-sha", help="Require the target worktree to match this exact commit SHA")
     parser.add_argument("--log-file")
     parser.add_argument("--patch-file")
     args = parser.parse_args()
@@ -197,6 +198,16 @@ def main() -> int:
     if not repo.is_dir():
         print("Invalid repository path", file=sys.stderr)
         return 2
+
+    if args.expected_sha:
+        expected = args.expected_sha.strip().lower()
+        if len(expected) != 40 or any(ch not in "0123456789abcdef" for ch in expected):
+            print("Invalid --expected-sha; expected a 40-character hexadecimal commit SHA.", file=sys.stderr)
+            return 2
+        code, actual = run(repo, "git", "rev-parse", "HEAD")
+        if code != 0 or actual.strip().lower() != expected:
+            print(f"Target checkout does not match expected SHA: expected {expected}, got {actual.strip()}", file=sys.stderr)
+            return 2
 
     clean, status_text = _repo_is_clean(repo)
     if not clean:

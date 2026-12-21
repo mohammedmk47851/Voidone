@@ -337,6 +337,12 @@ def _validate_ai_repair(path: Path, document: dict[str, Any]) -> None:
         raise ContractError("Validation job must check out with persist-credentials: false.")
 
     generate_text = json.dumps(generate)
+    if '"path": "target"' not in generate_text or "steps.target.outputs.sha" not in generate_text:
+        raise ContractError("Generation must inspect the failed revision in a separate target checkout.")
+    if "--repo target" not in generate_text or "--expected-sha" not in generate_text:
+        raise ContractError("Generation must bind diagnosis to the exact failed commit SHA.")
+    if '"ref": "main"' not in generate_text:
+        raise ContractError("The trusted repair engine must be checked out from main.")
     if "head_repository.full_name == github.repository" not in generate_text:
         raise ContractError("AI repair must reject fork runs.")
     if "workflow_run.conclusion == 'failure'" not in generate_text:

@@ -48,7 +48,7 @@ Model identifiers should be treated as configuration, not permanent project assu
 1. A failed CI run is selected by run ID. Automated `workflow_run` triggers require the `VoidOne CI` workflow, conclusion `failure`, and `head_repository` equal to this repository.
 2. The run API response is re-checked for repository, workflow path (`.github/workflows/c.cpp.yml`), conclusion, a 40-hex commit SHA, and branch `main` or `release/*`. Fork runs, tag/detached runs, feature branches, and other workflows are rejected.
 3. Only failed-step logs are supplied to the repair process; logs, AI output, artifact contents, and PR text are always treated as untrusted data.
-4. The repair engine and policy files are checked out from `main` with `persist-credentials: false`; failed/untrusted build output is never executed with the API secret.
+4. The repair engine and policy files are checked out from `main` with `persist-credentials: false`. The failed revision is checked out separately at the exact `head_sha`; generation receives that worktree as its read-only source context and verifies `git rev-parse HEAD` against the expected SHA before reading files. Failed/untrusted build output is never executed with the API secret.
 5. Jobs are isolated by trust boundary:
    - `generate` has `actions: read`, `contents: read`, receives `EXPLABS_API_KEY`, and never applies or executes the patch;
    - `validate` has `actions: read`, `contents: read`, receives no repository secrets, and is the only job that applies the patch and runs CMake configure;
@@ -59,7 +59,9 @@ Model identifiers should be treated as configuration, not permanent project assu
 9. `publish` re-verifies the candidate SHA-256, stages the patch with `git apply --cached` (never touching the working tree), and runs `scripts/ci/verify_patch_paths.py` against the staged raw diff with `--policy-root trusted/.ai/policies`. The verifier uses only the Python standard library and does not trust the candidate tree's policy files.
 10. The published branch is `ai/repair/<run_id>` and the PR is always opened as a draft. Automated merging is disabled; a human must review the diff and the authoritative Windows CI run before merging. The canonical workflow runs on pull requests targeting both `main` and `release/*`, so repairs for either allowed branch receive the same CI gate.
 11. Review remains independent from patch generation, and reports plus accepted candidates are retained as workflow artifacts.
-12. Generated patches may not modify CI, policy, or verification infrastructure: `.github/`, `.ai/`, `.gitmodules`, `scripts/ai/`, `scripts/ci/`, `scripts/validation/`, `scripts/reporting/`, or `scripts/requirements-ai-repair.txt`.
+12. Context collection prioritizes source paths named in compiler/linker logs and includes bounded C/C++ headers and sources plus QML files; generated build trees and Python bytecode caches are excluded from scanning.
+
+13. Generated patches may not modify CI, policy, or verification infrastructure: `.github/`, `.ai/`, `.gitmodules`, `scripts/ai/`, `scripts/ci/`, `scripts/validation/`, `scripts/reporting/`, or `scripts/requirements-ai-repair.txt`.
 
 The workflow-level token permission is `contents: read`; write scopes exist only in the `publish` job of the AI workflow and the `release` job of the canonical pipeline. Dependencies are hash-pinned in `scripts/requirements-ai-repair.txt` (`PyYAML==6.0.5` plus hashes), and the HTTP client uses only the Python standard library and refuses cross-origin redirects.
 
