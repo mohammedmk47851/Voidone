@@ -1,6 +1,5 @@
 pragma Singleton
 
-import QtQuick
 import QtCore
 
 /*
@@ -12,29 +11,21 @@ import QtCore
   The interval uses a new key: the old UI stored seconds under "interval", and
   reinterpreting that number as minutes would silently change user behaviour.
 */
-QtObject {
+Settings {
     id: settings
+    category: "SaveBackup"
 
-    Settings {
-        id: store
-        category: "SaveBackup"
-        property string saveDir: ""
-        property string backupDir: ""
-        property int intervalMinutes: 30
-        property bool autoSave: false
-        property int maxBackups: 20
-    }
+    property string saveDir: ""
+    property string backupDir: ""
+    property int intervalMinutes: 30
+    property bool autoSave: false
+    property int maxBackups: 20
 
-    readonly property string saveDir: store.saveDir
-    readonly property string backupDir: store.backupDir
-    readonly property int intervalMinutes: store.intervalMinutes
-    readonly property bool autoSave: store.autoSave
-    readonly property int maxBackups: store.maxBackups
-    readonly property bool configured: store.saveDir !== "" && store.backupDir !== ""
+    readonly property bool configured: saveDir !== "" && backupDir !== ""
 
-    function setSaveDir(value) { store.saveDir = String(value) }
-    function setBackupDir(value) { store.backupDir = String(value) }
-    function setIntervalMinutes(value) { store.intervalMinutes = Math.max(1, Number(value)) }
-    function setAutoSave(value) { store.autoSave = Boolean(value) }
-    function setMaxBackups(value) { store.maxBackups = Math.max(1, Number(value)) }
+    function setSaveDir(value) { saveDir = String(value) }
+    function setBackupDir(value) { backupDir = String(value) }
+    function setIntervalMinutes(value) { intervalMinutes = Math.max(1, Number(value)) }
+    function setAutoSave(value) { autoSave = Boolean(value) }
+    function setMaxBackups(value) { maxBackups = Math.max(1, Number(value)) }
 }
