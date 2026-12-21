@@ -15,7 +15,7 @@ import QtQuick
     text.secondary on bg.surface  8.5:1
     text.tertiary  on bg.base     5.6:1
     accent         on bg.base    10.2:1
-    onAccent       on accent      10.0:1
+    textOnAccent       on accent      10.0:1
   text.tertiary is the floor; nothing smaller or dimmer is allowed.
 */
 QtObject {
@@ -43,7 +43,7 @@ QtObject {
         readonly property color accent: "#5AC8FA"
         readonly property color accentHover: "#7BD6FB"
         readonly property color accentPressed: "#3FB6EA"
-        readonly property color onAccent: "#06121A"
+        readonly property color textOnAccent: "#06121A"
         readonly property color accentSoft: "#1F5AC8FA"
 
         // State
