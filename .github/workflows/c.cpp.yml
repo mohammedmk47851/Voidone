@@ -1033,9 +1033,19 @@ jobs:
           $expectedProtocolCommand = '"' + $expectedExe + '" "%1"'
           $expectedContextCommand = '"' + $expectedExe + '" "--game-path=%1"'
           try {
-            # NSIS requires /D=... to be the final command-line argument.
-            $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$installRoot" -Wait -PassThru
-            if ($install.ExitCode -ne 0) { throw "Silent installer failed with exit code $($install.ExitCode)." }
+            # Keep an NSIS trace for silent-mode failures; /D must remain the final argument.
+            $installerLog = Join-Path $env:RUNNER_TEMP 'voidone-installer-silent.log'
+            Remove-Item -LiteralPath $installerLog -Force -ErrorAction SilentlyContinue
+            $install = Start-Process -FilePath $installer -ArgumentList "/S /LOG=$installerLog /D=$installRoot" -Wait -PassThru
+            if ($install.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $installerLog) {
+                Write-Host "NSIS silent installer log:"
+                Get-Content -LiteralPath $installerLog -Tail 160 | ForEach-Object { Write-Host $_ }
+              } else {
+                Write-Warning "NSIS did not create the requested installer log: $installerLog"
+              }
+              throw "Silent installer failed with exit code $($install.ExitCode)."
+            }
             if (-not (Test-Path -LiteralPath $uninstallKey)) { throw 'Silent installer did not register the uninstall entry.' }
             $entry = Get-ItemProperty -LiteralPath $uninstallKey
             if ([string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) { throw 'Installer did not record an InstallLocation.' }
