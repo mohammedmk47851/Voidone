@@ -415,7 +415,11 @@ jobs:
           }
           Copy-Item -LiteralPath $exe -Destination 'package\VoidOne.exe'
 
-          & windeployqt --release --compiler-runtime --no-translations --qmldir 'src\ui\qml' 'package\VoidOne.exe'
+          # Keep the app payload limited to its runtime DLLs. The exact x64 MSVC DLL set is
+          # copied and version-checked in the dedicated Bundle exact MSVC runtime step;
+          # windeployqt's --compiler-runtime also stages vc_redist.x64.exe, which is an
+          # installer bootstrapper (not an app dependency) and must not enter the PE audit.
+          & windeployqt --release --no-translations --qmldir 'src\ui\qml' 'package\VoidOne.exe'
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed: $LASTEXITCODE" }
 
           $offscreen = Join-Path $env:QT_ROOT_DIR 'plugins\platforms\qoffscreen.dll'
