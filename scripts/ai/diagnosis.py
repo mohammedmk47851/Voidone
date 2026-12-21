@@ -27,8 +27,9 @@ RULES: dict[str, tuple[str, ...]] = {
 
 def _files(repo: Path, suffixes: tuple[str, ...]) -> list[str]:
     result: list[str] = []
+    ignored_dirs = {".git", "__pycache__", "build", "out", "dist", "package", "node_modules"}
     for p in repo.rglob("*"):
-        if not p.is_file() or ".git" in p.parts:
+        if not p.is_file() or any(part.lower() in ignored_dirs for part in p.parts):
             continue
         if p.suffix.lower() in suffixes:
             result.append(str(p.relative_to(repo)).replace("\\", "/"))
