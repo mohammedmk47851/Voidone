@@ -1,700 +1,608 @@
-/****************************************************************************
-**  V O I D O N E   -   Free & Source-Available PC Gaming Platform
-**  Platform Shell v2
-**  Copyright (C) 2026 VoidOne
-****************************************************************************/
-
 import QtQuick
-import QtQuick.Window
-import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Effects
+import QtQuick.Layouts
+import QtQuick.Window
+import QtCore
 
-Window {
+/*
+  Quiet Console shell: a calm rail, one command bar, and a single stack of
+  pages. Every action that changes library state is centralised here so the
+  same confirmation and the same undo path apply everywhere.
+*/
+ApplicationWindow {
     id: root
 
-    width: Screen.desktopAvailableWidth * 0.86
-    height: Screen.desktopAvailableHeight * 0.86
+    visible: true
+    title: "VoidOne"
+    color: Theme.color.bg
     minimumWidth: 1040
     minimumHeight: 700
-    visible: true
-    title: qsTr("VoidOne")
-    color: theme.background
 
     property string currentPage: "home"
-    property bool sidebarCompact: false
+    property bool railCompact: windowStore.railCompact
+    property string libraryView: windowStore.libraryView
+    property bool scanning: false
+    property var pendingRemove: null
 
-    QtObject {
-        id: theme
-        property color background: "#070a0f"
-        property color sidebar: "#0a0f16"
-        property color surface: "#0d141d"
-        property color surface2: "#111b26"
-        property color surface3: "#152331"
-        property color cyan: "#00e5ff"
-        property color cyanSoft: "#00e5ff18"
-        property color cyanLine: "#00e5ff42"
-        property color text: "#eef5fa"
-        property color muted: "#74889c"
-        property color dim: "#415365"
-        property color success: "#38d996"
+    readonly property var pageOrder: ["home", "library", "saves", "activity", "settings"]
+    readonly property bool hasModel: typeof gameModel !== "undefined" && gameModel !== null
+    readonly property bool hasScanner: typeof steamScanner !== "undefined" && steamScanner !== null
+    readonly property int pageIndex: Math.max(0, pageOrder.indexOf(currentPage))
+    readonly property string pageLabel: pageLabelFor(currentPage)
+
+    function pageLabelFor(page) {
+        if (page === "library")
+            return Locale.t("nav.library")
+        if (page === "saves")
+            return Locale.t("nav.saves")
+        if (page === "activity")
+            return Locale.t("nav.activity")
+        if (page === "settings")
+            return Locale.t("nav.settings")
+        return Locale.t("nav.home")
     }
 
-    function text(key, fallback) {
-        if (typeof trManager !== "undefined" && trManager !== null && typeof trManager.getText === "function") {
-            var value = trManager.getText(key)
-            return value && value.length ? value : fallback
+    function goSearch() {
+        currentPage = "library"
+        Qt.callLater(function () { libraryPage.focusSearch() })
+    }
+
+    function gameNameForPath(path) {
+        if (!hasModel || !path || path === "")
+            return ""
+        var game = gameModel.findGameByPath(path)
+        if (game && game.name !== undefined)
+            return String(game.name)
+        return VoUtil.baseName(path)
+    }
+
+    function launchGame(exePath, name) {
+        if (!hasModel)
+            return
+        if (!exePath || exePath === "") {
+            toastHost.show(Locale.t("toast.launchFailedEmpty"), "error")
+            return
         }
-        return fallback
+        var display = (name && name !== "") ? name : VoUtil.baseName(exePath)
+        if (gameModel.launchGame(exePath))
+            toastHost.show(Locale.t("toast.launched", display), "success")
     }
 
-    function showNotification(message, isError) {
-        toast.text = message
-        toastAccent.color = isError ? "#ff5f70" : theme.cyan
-        toastAnimation.restart()
+    function handleLaunchFailure(reason, detail) {
+        var name = gameNameForPath(detail)
+        var message = ""
+        if (reason === 1)
+            message = Locale.t("toast.launchFailedEmpty")
+        else if (reason === 2)
+            message = Locale.t("toast.launchFailedMissing", name)
+        else if (reason === 3)
+            message = Locale.t("toast.launchFailedNotExecutable", name)
+        else if (reason === 4)
+            message = Locale.t("toast.launchFailedStart", name)
+        else
+            message = Locale.t("toast.launchFailed",
+                               name !== "" ? name : VoUtil.baseName(detail))
+        toastHost.show(message, "error")
     }
 
-    Rectangle {
+    function setFavorite(id, favorite) {
+        if (hasModel && id >= 0)
+            gameModel.setFavorite(id, favorite)
+    }
+
+    function hideGame(id, name) {
+        if (!hasModel || id < 0)
+            return
+        gameModel.hideGame(id, true)
+        toastHost.show(Locale.t("notify.hiddenUndo"), "info",
+                       Locale.t("toast.undo"), function () {
+            if (root.hasModel)
+                gameModel.hideGame(id, false)
+        })
+    }
+
+    function unhideGame(id) {
+        if (!hasModel || id < 0)
+            return
+        var game = gameModel.getGameDetails(id)
+        gameModel.hideGame(id, false)
+        if (game && game.name !== undefined)
+            toastHost.show(Locale.t("toast.unhidden", String(game.name)), "success")
+    }
+
+    function askRemove(id, name) {
+        if (!hasModel || id < 0)
+            return
+        pendingRemove = { "id": id, "name": name }
+        removeDialog.open()
+    }
+
+    function performRemove() {
+        if (!pendingRemove || !hasModel) {
+            pendingRemove = null
+            return
+        }
+        var entry = pendingRemove
+        pendingRemove = null
+        if (gameModel.removeGame(entry.id))
+            toastHost.show(Locale.t("details.removedToast", entry.name), "success")
+        else
+            toastHost.show(Locale.t("toast.error"), "error")
+    }
+
+    function openGameFolder(path) {
+        if (!VoUtil.openFolder(VoUtil.dirName(path)))
+            toastHost.show(Locale.t("details.openFolderFailed"), "error")
+    }
+
+    function startSteamScan() {
+        if (scanning || !hasScanner)
+            return
+        scanning = true
+        scanWatchdog.restart()
+        steamScanner.startAsyncScan()
+        toastHost.show(Locale.t("library.scanning"), "info")
+    }
+
+    // --------------------------------------------------------------- window --
+    palette {
+        window: Theme.color.bg
+        windowText: Theme.color.textPrimary
+        base: Theme.color.inset
+        text: Theme.color.textPrimary
+        button: Theme.color.raised
+        buttonText: Theme.color.textPrimary
+        highlight: Theme.color.accent
+        highlightedText: Theme.color.textOnAccent
+        mid: Theme.color.borderStrong
+        dark: Theme.color.inset
+        light: Theme.color.borderSubtle
+        toolTipBase: Theme.color.raised
+        toolTipText: Theme.color.textPrimary
+    }
+
+    background: Rectangle {
+        color: Theme.color.bg
+    }
+
+    Settings {
+        id: windowStore
+        category: "window"
+        property int x: -1
+        property int y: -1
+        property int width: 1280
+        property int height: 820
+        property bool railCompact: false
+        property string libraryView: "grid"
+    }
+
+    onRailCompactChanged: windowStore.railCompact = railCompact
+    onLibraryViewChanged: windowStore.libraryView = libraryView
+
+    Component.onCompleted: {
+        var availableWidth = Screen.desktopAvailableWidth
+        var availableHeight = Screen.desktopAvailableHeight
+        width = Math.min(Math.max(minimumWidth, windowStore.width),
+                         Math.max(minimumWidth, availableWidth - 32))
+        height = Math.min(Math.max(minimumHeight, windowStore.height),
+                          Math.max(minimumHeight, availableHeight - 32))
+
+        var minVisible = 120
+        var savedX = windowStore.x
+        var savedY = windowStore.y
+        var visibleX = savedX > Screen.virtualX - width + minVisible
+                       && savedX < Screen.virtualX + availableWidth - minVisible
+        var visibleY = savedY > Screen.virtualY - 40
+                       && savedY < Screen.virtualY + availableHeight - minVisible
+        if (savedX >= 0 && savedY >= 0 && visibleX && visibleY) {
+            x = savedX
+            y = savedY
+        } else {
+            x = Screen.virtualX + Math.round((availableWidth - width) / 2)
+            y = Screen.virtualY + Math.round((availableHeight - height) / 2)
+        }
+    }
+
+    onClosing: {
+        if (visibility === Window.Windowed) {
+            windowStore.x = x
+            windowStore.y = y
+            windowStore.width = width
+            windowStore.height = height
+        }
+        windowStore.railCompact = railCompact
+        windowStore.libraryView = libraryView
+    }
+
+    // ------------------------------------------------------------ shortcuts --
+    Shortcut {
+        sequence: StandardKey.Find
+        onActivated: root.goSearch()
+    }
+
+    Shortcut {
+        sequence: StandardKey.New
+        onActivated: addGameDialog.open()
+    }
+
+    Shortcut { sequence: "Ctrl+1"; onActivated: root.currentPage = "home" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: root.currentPage = "library" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: root.currentPage = "saves" }
+    Shortcut { sequence: "Ctrl+4"; onActivated: root.currentPage = "activity" }
+    Shortcut { sequence: "Ctrl+5"; onActivated: root.currentPage = "settings" }
+
+    // ---------------------------------------------------------------- shell --
+    Item {
+        id: shell
         anchors.fill: parent
-        color: theme.background
-
-        // Ambient platform lighting
-        Rectangle {
-            width: 520
-            height: 520
-            x: parent.width - 310
-            y: -290
-            radius: 260
-            color: "#00e5ff08"
-            opacity: 0.9
-        }
-
-        Rectangle {
-            width: 420
-            height: 420
-            x: -250
-            y: parent.height - 120
-            radius: 210
-            color: "#2478ff06"
-        }
+        LayoutMirroring.enabled: Locale.rtl
+        LayoutMirroring.childrenInherit: true
 
         RowLayout {
             anchors.fill: parent
             spacing: 0
 
-            Sidebar {
-                id: sidebar
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.sidebarCompact ? 78 : 218
-                compact: root.sidebarCompact
-                currentPage: root.currentPage
-                onPageChanged: function(page) { root.currentPage = page }
-            }
-
+            // ---------------------------------------------------------- rail
             Rectangle {
+                id: rail
                 Layout.fillHeight: true
-                width: 1
-                color: "#182635"
+                Layout.preferredWidth: root.railCompact ? Theme.size.railCompact
+                                                        : Theme.size.rail
+                color: Theme.color.surface
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: root.railCompact ? Theme.space.sm : Theme.space.md
+                    spacing: Theme.space.xs
+
+                    RowLayout {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.preferredHeight: 56
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        spacing: Theme.space.sm
+
+                        Rectangle {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            radius: Theme.radius.sm
+                            color: Theme.color.accentSoft
+                            border.width: 1
+                            border.color: Theme.color.accent
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "V"
+                                font.family: Theme.type.family
+                                font.pixelSize: Theme.type.title
+                                font.weight: Theme.type.weightSemibold
+                                color: Theme.color.accent
+                            }
+                        }
+
+                        Column {
+                            visible: !root.railCompact
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                width: parent.width
+                                text: "VoidOne"
+                                elide: Text.ElideRight
+                                font.family: Theme.type.family
+                                font.pixelSize: Theme.type.subtitle
+                                font.weight: Theme.type.weightSemibold
+                                color: Theme.color.textPrimary
+                                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            }
+
+                            Text {
+                                width: parent.width
+                                text: Locale.t("app.tagline")
+                                elide: Text.ElideRight
+                                font.family: Theme.type.family
+                                font.pixelSize: Theme.type.micro
+                                color: Theme.color.textTertiary
+                                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: Theme.space.sm
+                        Layout.bottomMargin: Theme.space.sm
+                        color: Theme.color.borderSubtle
+                    }
+
+                    VoNavItem {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        compact: root.railCompact
+                        selected: root.currentPage === "home"
+                        iconName: "home"
+                        label: Locale.t("nav.home")
+                        onClicked: root.currentPage = "home"
+                    }
+
+                    VoNavItem {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        compact: root.railCompact
+                        selected: root.currentPage === "library"
+                        iconName: "library"
+                        label: Locale.t("nav.library")
+                        onClicked: root.currentPage = "library"
+                    }
+
+                    VoNavItem {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        compact: root.railCompact
+                        selected: root.currentPage === "saves"
+                        iconName: "shield"
+                        label: Locale.t("nav.saves")
+                        onClicked: root.currentPage = "saves"
+                    }
+
+                    VoNavItem {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        compact: root.railCompact
+                        selected: root.currentPage === "activity"
+                        iconName: "activity"
+                        label: Locale.t("nav.activity")
+                        onClicked: root.currentPage = "activity"
+                    }
+
+                    VoNavItem {
+                        Layout.fillWidth: !root.railCompact
+                        Layout.alignment: root.railCompact ? Qt.AlignHCenter : Qt.AlignLeft
+                        compact: root.railCompact
+                        selected: root.currentPage === "settings"
+                        iconName: "settings"
+                        label: Locale.t("nav.settings")
+                        onClicked: root.currentPage = "settings"
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space.xs
+
+                        VoIconButton {
+                            boxSize: root.railCompact ? 28 : 32
+                            iconSize: 16
+                            iconName: "globe"
+                            tooltip: Locale.t("a11y.language")
+                            onClicked: Locale.toggleLanguage()
+                        }
+
+                        Text {
+                            visible: !root.railCompact
+                            Layout.fillWidth: true
+                            text: Locale.isPersian ? "فارسی" : "English"
+                            elide: Text.ElideRight
+                            font.family: Theme.type.family
+                            font.pixelSize: Theme.type.caption
+                            color: Theme.color.textSecondary
+                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        }
+
+                        VoIconButton {
+                            boxSize: root.railCompact ? 28 : 32
+                            iconSize: 16
+                            iconName: "panel"
+                            tooltip: root.railCompact ? Locale.t("a11y.expandRail")
+                                                      : Locale.t("a11y.collapseRail")
+                            onClicked: root.railCompact = !root.railCompact
+                        }
+                    }
+                }
             }
 
+            // ------------------------------------------------------- content
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
 
-                // Command bar
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 68
-                    color: "#080c12cc"
+                    Layout.preferredHeight: Theme.size.topBar
+                    color: Theme.color.bg
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 24
-                        anchors.rightMargin: 22
-                        spacing: 14
-
-                        ToolButton {
-                            text: root.sidebarCompact ? "»" : "«"
-                            onClicked: root.sidebarCompact = !root.sidebarCompact
-                            background: Rectangle {
-                                radius: 9
-                                color: parent.hovered ? "#13202c" : "transparent"
-                            }
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.muted
-                                font.pixelSize: 17
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                        }
+                        anchors.leftMargin: Theme.space.xxl
+                        anchors.rightMargin: Theme.space.xxl
+                        spacing: Theme.space.sm
 
                         Rectangle {
-                            Layout.preferredWidth: 300
-                            Layout.preferredHeight: 38
-                            radius: 10
-                            color: "#0b1118"
-                            border.color: searchInput.activeFocus ? theme.cyanLine : "#172533"
+                            Layout.preferredWidth: 4
+                            Layout.preferredHeight: 16
+                            radius: 2
+                            Layout.alignment: Qt.AlignVCenter
+                            color: Theme.color.accent
+                        }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 11
-                                anchors.rightMargin: 11
-                                spacing: 8
-
-                                Text {
-                                    text: "⌕"
-                                    color: theme.dim
-                                    font.pixelSize: 19
-                                }
-
-                                TextField {
-                                    id: searchInput
-                                    Layout.fillWidth: true
-                                    placeholderText: qsTr("Search your games...")
-                                    color: theme.text
-                                    placeholderTextColor: theme.dim
-                                    background: Item {}
-                                    font.pixelSize: 12
-                                    selectByMouse: true
-                                    onTextChanged: {
-                                        if (typeof gameModel !== "undefined" && gameModel !== null)
-                                            gameModel.filter(text)
-                                    }
-                                }
-                            }
+                        Text {
+                            text: Locale.isPersian ? root.pageLabel
+                                                   : root.pageLabel.toUpperCase()
+                            elide: Text.ElideRight
+                            font.family: Theme.type.family
+                            font.pixelSize: Theme.type.micro
+                            font.weight: Theme.type.weightSemibold
+                            font.letterSpacing: Locale.isPersian ? 0 : 1.2
+                            color: Theme.color.textTertiary
+                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
                         }
 
                         Item { Layout.fillWidth: true }
 
-                        Rectangle {
-                            Layout.preferredHeight: 36
-                            Layout.preferredWidth: 100
-                            radius: 10
-                            color: "#0c141c"
-                            border.color: "#172533"
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 7
-                                Rectangle {
-                                    width: 7
-                                    height: 7
-                                    radius: 4
-                                    color: theme.success
-                                    SequentialAnimation on opacity {
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.25; duration: 900 }
-                                        NumberAnimation { to: 1; duration: 900 }
-                                    }
-                                }
-                                Text {
-                                    text: qsTr("LOCAL")
-                                    color: theme.muted
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                }
-                            }
+                        VoIconButton {
+                            iconName: "search"
+                            tooltip: Locale.t("a11y.search")
+                            onClicked: root.goSearch()
                         }
 
-                        Rectangle {
-                            width: 36
-                            height: 36
-                            radius: 18
-                            color: theme.cyanSoft
-                            border.color: theme.cyanLine
-                            Text {
-                                anchors.centerIn: parent
-                                text: "V"
-                                color: theme.cyan
-                                font.bold: true
-                            }
+                        VoButton {
+                            text: root.scanning ? Locale.t("action.scanning")
+                                                : Locale.t("action.scanSteam")
+                            enabled: !root.scanning
+                            onClicked: root.startSteamScan()
+                        }
+
+                        VoButton {
+                            variant: "primary"
+                            iconName: "add-dark"
+                            text: Locale.t("action.addGame")
+                            onClicked: addGameDialog.open()
                         }
                     }
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 1
-                    color: "#14202c"
+                    Layout.preferredHeight: 1
+                    color: Theme.color.borderSubtle
                 }
 
                 StackLayout {
                     id: pages
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    currentIndex: root.currentPage === "home" ? 0 :
-                                  root.currentPage === "library" ? 1 :
-                                  root.currentPage === "activity" ? 2 : 3
+                    currentIndex: root.pageIndex
 
-                    // HOME
-                    Flickable {
-                        contentWidth: width
-                        contentHeight: homeColumn.implicitHeight + 48
-                        clip: true
-
-                        ColumnLayout {
-                            id: homeColumn
-                            width: parent.width
-                            anchors.top: parent.top
-                            anchors.topMargin: 30
-                            anchors.leftMargin: 34
-                            anchors.rightMargin: 34
-                            spacing: 24
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Text {
-                                        text: qsTr("Your games. Your hardware. Your rules.")
-                                        color: theme.text
-                                        font.pixelSize: 29
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        text: qsTr("A local-first gaming platform that puts your library back in your hands.")
-                                        color: theme.muted
-                                        font.pixelSize: 13
-                                    }
-                                }
-
-                                Button {
-                                    implicitWidth: 150
-                                    implicitHeight: 44
-                                    text: qsTr("＋  Add Game")
-                                    onClicked: addGameDialog.open()
-                                    background: Rectangle {
-                                        radius: 12
-                                        color: parent.pressed ? "#00b9cf" : theme.cyan
-                                    }
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: "#041015"
-                                        font.bold: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                }
-                            }
-
-                            // Hero
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 220
-                                radius: 22
-                                color: "#0d151e"
-                                border.color: "#1b2b3b"
-                                clip: true
-
-                                Rectangle {
-                                    width: 460
-                                    height: 460
-                                    x: parent.width - 250
-                                    y: -210
-                                    radius: 230
-                                    color: "#00e5ff0c"
-                                }
-
-                                Rectangle {
-                                    width: 2
-                                    height: parent.height - 48
-                                    x: 38
-                                    y: 24
-                                    color: theme.cyan
-                                }
-
-                                ColumnLayout {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 68
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width * 0.58
-                                    spacing: 12
-
-                                    Text {
-                                        text: qsTr("WELCOME BACK")
-                                        color: theme.cyan
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.letterSpacing: 2
-                                    }
-
-                                    Text {
-                                        text: gameModel && gameModel.count > 0 ? qsTr("Ready to play.") : qsTr("Build your library.")
-                                        color: theme.text
-                                        font.pixelSize: 31
-                                        font.bold: true
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: gameModel && gameModel.count > 0
-                                              ? qsTr("Pick a game and launch it directly from VoidOne.")
-                                              : qsTr("Scan your PC or point VoidOne at a game's folder or executable.")
-                                        color: theme.muted
-                                        font.pixelSize: 13
-                                        wrapMode: Text.WordWrap
-                                    }
-
-                                    RowLayout {
-                                        spacing: 10
-                                        Button {
-                                            text: qsTr("Open Library")
-                                            onClicked: root.currentPage = "library"
-                                            background: Rectangle {
-                                                radius: 9
-                                                color: theme.surface3
-                                                border.color: "#26394a"
-                                            }
-                                            contentItem: Text {
-                                                text: parent.text
-                                                color: theme.text
-                                                font.bold: true
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
-                                            }
-                                        }
-                                        Text {
-                                            text: qsTr("LOCAL • PRIVATE • YOURS")
-                                            color: theme.dim
-                                            font.pixelSize: 9
-                                            font.bold: true
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 42
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "V"
-                                    color: "#00e5ff10"
-                                    font.pixelSize: 150
-                                    font.bold: true
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 14
-
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("LIBRARY")
-                                    value: gameModel ? gameModel.count : 0
-                                    detail: qsTr("games ready")
-                                }
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("PLATFORM")
-                                    value: "LOCAL"
-                                    detail: qsTr("no account required")
-                                }
-                                StatCard {
-                                    Layout.fillWidth: true
-                                    label: qsTr("CONTROL")
-                                    value: "100%"
-                                    detail: qsTr("your library")
-                                }
-                            }
-
-                            Text {
-                                text: qsTr("RECENTLY ADDED")
-                                color: theme.muted
-                                font.pixelSize: 10
-                                font.bold: true
-                                font.letterSpacing: 1.8
-                            }
-
-                            GridView {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.max(190, Math.ceil((gameModel ? gameModel.count : 0) / 3) * 190)
-                                interactive: false
-                                cellWidth: width / 3
-                                cellHeight: 180
-                                model: typeof gameModel !== "undefined" ? gameModel : null
-
-                                delegate: GameCard {
-                                    width: GridView.view.cellWidth - 10
-                                    height: 168
-                                    gameId: model.id
-                                    gameName: model.name
-                                    exePath: model.exePath
-                                    iconPath: model.iconPath
-                                    platform: model.platform
-                                    source: model.source
-                                    favorite: model.favorite
-                                    playCount: model.playCount
-                                    itemIndex: index
-                                    compact: true
-                                    onLaunchRequested: function(path) {
-                                        gameModel.launchGame(path)
-                                        root.showNotification(qsTr("Launching game..."))
-                                    }
-                                    onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform, source, model.workingDir, model.launchArgs, playCount, favorite)
-                                }
-                            }
-                        }
+                    HomePage {
+                        id: homePage
+                        onAddGameRequested: addGameDialog.open()
+                        onScanRequested: root.startSteamScan()
+                        onOpenLibraryRequested: root.currentPage = "library"
+                        onOpenSavesRequested: root.currentPage = "saves"
+                        onLaunchRequested: function (exePath, name) { root.launchGame(exePath, name) }
+                        onDetailsRequested: function (id) { gameDetails.openFor(id) }
+                        onFavoriteToggled: function (id, favorite) { root.setFavorite(id, favorite) }
+                        onHideRequested: function (id, name) { root.hideGame(id, name) }
+                        onUnhideRequested: function (id) { root.unhideGame(id) }
+                        onRemoveRequested: function (id, name) { root.askRemove(id, name) }
+                        onOpenFolderRequested: function (path) { root.openGameFolder(path) }
                     }
 
-                    // LIBRARY
-                    Item {
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 32
-                            spacing: 18
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Text {
-                                        text: qsTr("Library")
-                                        color: theme.text
-                                        font.pixelSize: 28
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        text: qsTr("Everything you play, in one place.")
-                                        color: theme.muted
-                                        font.pixelSize: 12
-                                    }
-                                }
-                                Button {
-                                    text: qsTr("Scan PC")
-                                    onClicked: { steamScanner.startAsyncScan(); root.showNotification(qsTr("Scanning installed Steam games...")) }
-                                    background: Rectangle { radius: 10; color: "#101a24"; border.color: "#263a4c" }
-                                    contentItem: Text { text: parent.text; color: theme.text; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                }
-
-                                Button {
-                                    text: qsTr("＋ Add Game")
-                                    onClicked: addGameDialog.open()
-                                    background: Rectangle {
-                                        radius: 10
-                                        color: theme.cyan
-                                    }
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: "#041015"
-                                        font.bold: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                height: 1
-                                color: "#14202c"
-                            }
-
-                            GridView {
-                                id: gameGrid
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                cellWidth: Math.max(240, Math.floor(width / Math.max(1, Math.floor(width / 285))))
-                                cellHeight: 190
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                model: typeof gameModel !== "undefined" ? gameModel : null
-
-                                delegate: GameCard {
-                                    width: gameGrid.cellWidth - 12
-                                    height: 174
-                                    gameId: model.id
-                                    gameName: model.name
-                                    exePath: model.exePath
-                                    iconPath: model.iconPath
-                                    platform: model.platform
-                                    source: model.source
-                                    favorite: model.favorite
-                                    playCount: model.playCount
-                                    itemIndex: index
-                                    onLaunchRequested: function(path) {
-                                        gameModel.launchGame(path)
-                                        root.showNotification(qsTr("Launching game..."))
-                                    }
-                                    onDetailsRequested: gameDetails.openFor(gameId, gameName, exePath, platform, source, model.workingDir, model.launchArgs, playCount, favorite)
-                                }
-
-                                footer: Item {
-                                    width: gameGrid.width
-                                    height: 130
-                                }
-                            }
-
-                            ColumnLayout {
-                                anchors.centerIn: gameGrid
-                                visible: gameGrid.count === 0
-                                spacing: 10
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: "＋"
-                                    color: theme.cyan
-                                    font.pixelSize: 38
-                                }
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: qsTr("Your library is empty")
-                                    color: theme.text
-                                    font.pixelSize: 18
-                                    font.bold: true
-                                }
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: qsTr("Add an executable or choose a game folder.")
-                                    color: theme.muted
-                                    font.pixelSize: 12
-                                }
-                            }
-                        }
+                    LibraryPage {
+                        id: libraryPage
+                        viewMode: root.libraryView
+                        onViewModeChanged: root.libraryView = viewMode
+                        onAddGameRequested: addGameDialog.open()
+                        onScanRequested: root.startSteamScan()
+                        onLaunchRequested: function (exePath, name) { root.launchGame(exePath, name) }
+                        onDetailsRequested: function (id) { gameDetails.openFor(id) }
+                        onFavoriteToggled: function (id, favorite) { root.setFavorite(id, favorite) }
+                        onHideRequested: function (id, name) { root.hideGame(id, name) }
+                        onUnhideRequested: function (id) { root.unhideGame(id) }
+                        onRemoveRequested: function (id, name) { root.askRemove(id, name) }
+                        onOpenFolderRequested: function (path) { root.openGameFolder(path) }
                     }
 
-                    // ACTIVITY
-                    Item {
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            spacing: 10
-                            Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: qsTr("Activity")
-                                color: theme.text
-                                font.pixelSize: 28
-                                font.bold: true
-                            }
-                            Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: qsTr("Play history and platform events are coming next.")
-                                color: theme.muted
-                                font.pixelSize: 12
-                            }
-                        }
+                    SavesPage {
+                        id: savesPage
+                        onNotify: function (message, kind) { toastHost.show(message, kind) }
                     }
 
-                    // SETTINGS
-                    Item {
-                        SaveBackupView {
-                            anchors.centerIn: parent
-                        }
+                    ActivityPage {
+                        id: activityPage
+                        onLaunchRequested: function (exePath, name) { root.launchGame(exePath, name) }
+                        onDetailsRequested: function (id) { gameDetails.openFor(id) }
+                        onFavoriteToggled: function (id, favorite) { root.setFavorite(id, favorite) }
+                        onHideRequested: function (id, name) { root.hideGame(id, name) }
+                        onUnhideRequested: function (id) { root.unhideGame(id) }
+                        onRemoveRequested: function (id, name) { root.askRemove(id, name) }
+                        onOpenFolderRequested: function (path) { root.openGameFolder(path) }
+                    }
+
+                    SettingsPage {
+                        id: settingsPage
+                        onOpenSavesRequested: root.currentPage = "saves"
+                        onNotify: function (message, kind) { toastHost.show(message, kind) }
                     }
                 }
             }
         }
+
+        VoToastHost {
+            id: toastHost
+            anchors.fill: parent
+            anchors.margins: Theme.space.lg
+            z: 100
+        }
     }
 
-    Rectangle {
-        id: toastBox
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
-        width: Math.min(420, parent.width - 40)
-        height: 48
-        radius: 13
-        color: "#101a24f5"
-        border.color: "#203243"
-        opacity: 0
-        visible: opacity > 0
-        z: 100
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 10
-            Rectangle {
-                id: toastAccent
-                width: 7
-                height: 7
-                radius: 4
-                color: theme.cyan
-            }
-            Text {
-                id: toast
-                Layout.fillWidth: true
-                color: theme.text
-                font.pixelSize: 12
-                font.bold: true
-                elide: Text.ElideRight
-            }
-        }
-
-        SequentialAnimation {
-            id: toastAnimation
-            NumberAnimation { target: toastBox; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic }
-            PauseAnimation { duration: 2600 }
-            NumberAnimation { target: toastBox; property: "opacity"; to: 0; duration: 260; easing.type: Easing.InCubic }
-        }
+    // -------------------------------------------------------------- dialogs --
+    AddGameDialog {
+        id: addGameDialog
+        onNotify: function (message, kind) { toastHost.show(message, kind) }
     }
 
     GameDetailsDialog {
         id: gameDetails
+        onNotify: function (message, kind) { toastHost.show(message, kind) }
+        onLaunchRequested: function (exePath, name) { root.launchGame(exePath, name) }
+        onFavoriteToggled: function (id, favorite) { root.setFavorite(id, favorite) }
+        onHideRequested: function (id, name) { root.hideGame(id, name) }
+        onUnhideRequested: function (id) { root.unhideGame(id) }
+        onRemoveRequested: function (id, name) { root.askRemove(id, name) }
+        onOpenFolderRequested: function (path) { root.openGameFolder(path) }
     }
 
-    AddGameDialog {
-        id: addGameDialog
-        onNotificationRequested: function(message, isError) { root.showNotification(message, isError) }
+    VoConfirmDialog {
+        id: removeDialog
+        title: Locale.t("details.removeTitle")
+        message: root.pendingRemove !== null
+                 ? Locale.t("details.removeBody", root.pendingRemove.name)
+                 : ""
+        confirmText: Locale.t("details.removeConfirm")
+        destructive: true
+        onConfirmed: {
+            removeDialog.close()
+            root.performRemove()
+        }
     }
 
-    Component {
-        id: statCardComponent
-        StatCard {}
+    // ------------------------------------------------------------- plumbing --
+    Connections {
+        target: root.hasModel ? gameModel : null
+        function onLaunchFailed(reason, detail) {
+            root.handleLaunchFailure(reason, detail)
+        }
     }
 
     Connections {
-        target: steamScanner
+        target: root.hasScanner ? steamScanner : null
+
         function onScanCompleted(count) {
-            gameModel.loadGamesFromDatabase()
-            root.showNotification(qsTr("Steam scan complete: ") + count + qsTr(" games found."))
-        }
-        function onScanFailed(message) { root.showNotification(message, true) }
-    }
-
-    Component.onCompleted: {
-        if (typeof gameModel !== "undefined" && gameModel !== null)
-            gameModel.loadGamesFromDatabase()
-        showNotification(qsTr("VoidOne is ready."))
-    }
-
-    component StatCard: Rectangle {
-        implicitHeight: 92
-        radius: 15
-        color: "#0b1118"
-        border.color: "#172533"
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 15
-            spacing: 3
-            Text {
-                text: parent.parent.label
-                color: theme.dim
-                font.pixelSize: 9
-                font.bold: true
-                font.letterSpacing: 1.3
-            }
-            Text {
-                text: parent.parent.value
-                color: theme.text
-                font.pixelSize: 22
-                font.bold: true
-            }
-            Text {
-                text: parent.parent.detail
-                color: theme.muted
-                font.pixelSize: 10
-            }
+            root.scanning = false
+            scanWatchdog.stop()
+            if (root.hasModel)
+                gameModel.loadGamesFromDatabase()
+            toastHost.show(Locale.t("library.scanDone", Locale.num(count)), "success")
         }
 
-        property string label: ""
-        property string value: ""
-        property string detail: ""
+        function onScanFailed(message) {
+            root.scanning = false
+            scanWatchdog.stop()
+            toastHost.show(Locale.t("errors.scanFailed", message), "error")
+        }
+    }
+
+    // Safety net: a scanner that never reports back must not leave the UI stuck.
+    Timer {
+        id: scanWatchdog
+        interval: 120000
+        repeat: false
+        onTriggered: {
+            root.scanning = false
+            toastHost.show(Locale.t("library.scanTimeout"), "error")
+        }
     }
 }

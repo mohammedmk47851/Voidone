@@ -1,3 +1,22 @@
-requests>=2.32.0,<3.0.0
-urllib3>=2.0.0
-PyYAML>=6.0.2,<7.0.0
+# VoidOne AI repair tooling dependencies.
+#
+# This file is intentionally tiny: the repair client uses the Python standard
+# library for HTTP and only PyYAML is required to parse the policy files.
+# Update the version and every hash together, then verify with:
+#
+#   python -m pip install --dry-run -r scripts/requirements-ai-repair.txt
+#
+# Hashes cover CPython 3.12-3.15 Linux x86_64 and Windows x86_64 wheels plus
+# the source distribution. Hash-checking mode is enabled automatically because
+# every requirement is hash-pinned.
+
+PyYAML==6.0.5 \
+    --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426 \
+    --hash=sha256:f570b8a68c24563f835c398a63114daabc93edac6d96500018bf944ebe6b3e17 \
+    --hash=sha256:7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e \
+    --hash=sha256:3070a496f8da53a60a49c809704bb9114f12ddada9eac7c5adabf7b41dd62230 \
+    --hash=sha256:33a42822785818bfb7622680a044ac602ff6552c4fd42b126d6ffeee0829e041 \
+    --hash=sha256:141dbb7ddd9207ca020721adc8e4ab8ace1e05303a9c92d0d22f1a40201d30e1 \
+    --hash=sha256:0ad91b16a4731b59f48a9cf700b05bd47d4d32f12a86ea239c31e7154c435fc6 \
+    --hash=sha256:e5e6d932c47ac683ea3d13749264b9d79595bf0dc0bf8d978fb118f10c6b9f32 \
+    --hash=sha256:0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4

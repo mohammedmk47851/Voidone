@@ -8,7 +8,7 @@
 
 <p><a href="README.md">🇬🇧 English</a> • <b>🇮🇷 پارسی</b></p>
 
-<p><b>C++23</b> • <b>Qt 6.11.2</b> • <b>QML / Qt Quick</b> • <b>SQLite</b> • <b>CMake</b> • <b>Ninja</b></p>
+<p><b>C++23</b> • <b>Qt 6.12.1</b> • <b>QML / Qt Quick</b> • <b>SQLite</b> • <b>CMake</b> • <b>Ninja</b></p>
 
 <p><b>Windows x64 — پلتفرم اصلی انتشار</b> • <b>VoidOne Community License v1.0</b></p>
 
@@ -69,7 +69,7 @@ VoidOne در مرحله‌ی **توسعه‌ی فعال و آزمایشی** اس
 | فناوری | نقش |
 |---|---|
 | C++23 | توسعه‌ی Native و سیستم‌ها |
-| Qt 6.11.2 | فریم‌ورک برنامه |
+| Qt 6.12.1 | فریم‌ورک برنامه |
 | QML / Qt Quick | رابط کاربری |
 | SQLite | ذخیره‌سازی محلی |
 | CMake 3.25+ | سیستم Build |

@@ -168,7 +168,13 @@ bool Database::addGame(const GameRecord &game)
         "INSERT INTO games (name, exe_path, icon_path, platform, source, working_dir, launch_args) "
         "VALUES (:name, :exe_path, :icon_path, :platform, :source, :working_dir, :launch_args) "
         "ON CONFLICT(exe_path) DO UPDATE SET "
-        "name=excluded.name, icon_path=excluded.icon_path, platform=excluded.platform, source=excluded.source, working_dir=excluded.working_dir, launch_args=excluded.launch_args");
+        "name=excluded.name, "
+        "icon_path=CASE WHEN excluded.icon_path = '' THEN games.icon_path ELSE excluded.icon_path END, "
+        "platform=excluded.platform, source=excluded.source, "
+        // Launch configuration is authored by the user and must survive
+        // re-adds and rescans; it only changes through the launch-options UI.
+        "working_dir=CASE WHEN games.working_dir = '' THEN excluded.working_dir ELSE games.working_dir END, "
+        "launch_args=CASE WHEN games.launch_args = '' THEN excluded.launch_args ELSE games.launch_args END");
     query.bindValue(":name", game.name.trimmed());
     query.bindValue(":exe_path", game.exePath.trimmed());
     query.bindValue(":icon_path", game.iconPath.trimmed());
@@ -205,7 +211,11 @@ bool Database::addGamesBatch(const QVector<GameRecord> &games)
         "INSERT INTO games (name, exe_path, icon_path, platform, source, working_dir, launch_args) "
         "VALUES (:name, :exe_path, :icon_path, :platform, :source, :working_dir, :launch_args) "
         "ON CONFLICT(exe_path) DO UPDATE SET "
-        "name=excluded.name, icon_path=excluded.icon_path, platform=excluded.platform, source=excluded.source, working_dir=excluded.working_dir, launch_args=excluded.launch_args");
+        "name=excluded.name, "
+        "icon_path=CASE WHEN excluded.icon_path = '' THEN games.icon_path ELSE excluded.icon_path END, "
+        "platform=excluded.platform, source=excluded.source, "
+        "working_dir=CASE WHEN games.working_dir = '' THEN excluded.working_dir ELSE games.working_dir END, "
+        "launch_args=CASE WHEN games.launch_args = '' THEN excluded.launch_args ELSE games.launch_args END");
 
     for (const auto &game : games) {
         if (game.name.trimmed().isEmpty() || game.exePath.trimmed().isEmpty()) {

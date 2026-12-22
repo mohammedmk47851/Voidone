@@ -11,7 +11,7 @@ VoidOne is a native C++23 / Qt 6 desktop application. The repository uses CMake 
 - Windows 10 or Windows 11, x64
 - MSVC x64 toolchain compatible with the selected Qt MSVC kit
 - CI currently validates with Visual Studio 2026 on the Windows runner
-- Qt 6.11.x with the matching 64-bit MSVC kit (CI uses `win64_msvc2022_64`)
+- Qt 6.12.1 with the matching 64-bit MSVC kit (CI uses `win64_msvc2022_64`); CMake requires Qt 6.11.2 or newer
 - CMake 3.25+
 - Ninja
 - Git
@@ -45,13 +45,13 @@ If Qt is not discoverable by CMake, set `CMAKE_PREFIX_PATH` to the appropriate Q
 Windows example:
 
 ```powershell
-cmake --preset release -DCMAKE_PREFIX_PATH="C:\Qt\6.11.2\msvc2022_64"
+cmake --preset release -DCMAKE_PREFIX_PATH="C:\Qt\6.12.1\msvc2022_64"
 ```
 
 Linux example:
 
 ```bash
-cmake --preset release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.2/gcc_64"
+cmake --preset release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.1/gcc_64"
 ```
 
 ## 4. CMake presets
@@ -148,6 +148,9 @@ The packaging flow stages the application under `package/`, deploys Qt with `win
 
 - `dist/VoidOne-Setup-x64.exe`
 - `dist/VoidOne-Portable-x64.zip`
+- `dist/SHA256SUMS.txt`
+
+`package/` is the canonical runtime payload. The installer and the portable ZIP are both produced from that exact directory; CI does not rebuild the application for packaging. The installer receives the version through `/DVERSION` and `/DWINDOWS_VERSION`, and reuses the downloaded VC++ Redistributable through `/DVC_REDIST_SOURCE`.
 
 The NSIS source is located at:
 
@@ -185,12 +188,16 @@ The goal is deterministic build metadata and normalized compiler paths where the
 
 ## 11. CI source of truth
 
-The Windows workflow is:
+The canonical Windows pipeline is:
 
 ```text
 .github/workflows/c.cpp.yml
 ```
 
-It performs source checkout, toolchain setup, version resolution, CMake build, tests, Qt deployment, installer validation, NSIS packaging, optional signing, portable packaging, artifact upload, and release publication for tags.
+Its workflow name is **VoidOne CI**. It validates the ref, lints every workflow, provisions the pinned toolchain, builds and tests once, stages a single canonical runtime payload, builds the NSIS installer and portable ZIP from that payload, verifies headless startup and the distributed artifacts, and publishes a GitHub Release only for validated version tags after every gate passes.
+
+The former `full-system-qa.yml` runtime, graphics, and package checks were consolidated into this pipeline and the duplicate workflow was removed. `ai-code-repair.yml` remains a separate, human-review-only workflow.
+
+See [docs/ci.md](ci.md) for the job graph, toolchain pins, artifact contracts, release rules, security model, and troubleshooting.
 
 When this document and the workflow disagree about an implementation detail, the workflow and the actual build scripts are authoritative.

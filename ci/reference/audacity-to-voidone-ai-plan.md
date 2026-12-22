@@ -1,5 +1,10 @@
 # Audacity → VoidOne CI Reconstruction Plan
 
+> **Status (December 2026):** Implemented. The runtime, graphics, and package
+> checks from `full-system-qa.yml` were consolidated into the canonical
+> `c.cpp.yml` pipeline and the duplicate workflow was removed. See
+> [`docs/ci.md`](../../docs/ci.md) for the current architecture.
+
 ## Goal
 
 Use Audacity AU4 and `audacity-actions` as architectural references, not as copy/paste templates, and produce concrete changes for VoidOne's two primary Windows workflows:
@@ -7,7 +12,7 @@ Use Audacity AU4 and `audacity-actions` as architectural references, not as copy
 - `.github/workflows/c.cpp.yml` — deterministic build, test, deployment and release packaging.
 - `.github/workflows/full-system-qa.yml` — runtime, deployment and system validation.
 
-VoidOne target stack: C++23, Qt 6.11.2, QML/Qt Quick, SQLite, CMake, Ninja, Windows x64/MSVC.
+VoidOne target stack: C++23, Qt 6.12.1, QML/Qt Quick, SQLite, CMake, Ninja, Windows x64/MSVC.
 
 ## 1. Rebuild `c.cpp.yml` around explicit lifecycle stages
 

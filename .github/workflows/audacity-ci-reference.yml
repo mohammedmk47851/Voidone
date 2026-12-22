@@ -2,10 +2,6 @@ name: VoidOne Audacity CI Reference
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "ci/reference/**"
-      - ".github/workflows/audacity-ci-reference.yml"
 
 permissions:
   contents: read
@@ -17,7 +13,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout VoidOne
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
 
       - name: Fetch upstream CI metadata
         shell: bash
@@ -48,7 +47,7 @@ jobs:
 
           VoidOne constraints:
           - C++23
-          - Qt 6.11.2
+          - Qt 6.12.1
           - Qt Quick / QML
           - SQLite
           - CMake + Ninja
@@ -81,7 +80,7 @@ jobs:
           EOF
 
       - name: Upload reference analysis bundle
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: voidone-audacity-ci-reference-${{ github.run_id }}
           path: ci/reference/upstream

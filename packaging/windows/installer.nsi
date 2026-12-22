@@ -31,7 +31,6 @@
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 !define APP_REG_KEY "Software\${COMPANY_NAME}\${APP_NAME}"
 !define INSTALLER_MUTEX_NAME "Global\VoidOneInstaller-{7B8A4C2F-2D57-4E6B-9B4B-VOIDONE2026}"
-!define VC_REDIST_URL "https://aka.ms/vc14/vc_redist.x64.exe"
 !define VC_REDIST_FILE "$PLUGINSDIR\vc_redist.x64.exe"
 
 ; Minimum VC++ runtime required by the current MSVC toolchain.
@@ -42,17 +41,16 @@
 !define VC_RUNTIME_MIN_REVISION 0
 
 ; The official Microsoft VC++ Redistributable is embedded into the installer
-; at build time. A caller may provide /DVC_REDIST_SOURCE=<path> to reuse a
-; pre-downloaded copy; otherwise NSIS fetches the latest Microsoft package into
-; a temporary compiler file and embeds it in the generated installer.
+; at build time. The package job downloads it, verifies its Authenticode
+; signature, and passes /DVC_REDIST_SOURCE=<path>. Build-time downloads are
+; deliberately not supported: the binary entering the installer must be the
+; exact file that was verified before NSIS runs.
 !ifndef VC_REDIST_SOURCE
-  !tempfile VC_REDIST_SOURCE
-  !system '"%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference=''Stop''; Invoke-WebRequest -UseBasicParsing -Uri ''${VC_REDIST_URL}'' -OutFile ''${VC_REDIST_SOURCE}''"' = 0
-  !define VC_REDIST_SOURCE_TEMP
+  !error "VC_REDIST_SOURCE is required. The package job supplies a signature-verified VC++ Redistributable."
 !endif
 !if /FileExists "${VC_REDIST_SOURCE}"
 !else
-  !error "VC++ Redistributable source is missing. Set VC_REDIST_SOURCE or allow the build to download the official Microsoft package."
+  !error "VC++ Redistributable source is missing: ${VC_REDIST_SOURCE}"
 !endif
 
 !ifndef NSIS_PTR_SIZE & SYSTYPE_PTR
@@ -226,6 +224,25 @@ mutex_abort:
 mutex_ready:
 !macroend
 
+Function CheckVCRuntimeDlls
+    ; VoidOne is x64, but NSIS installers run as 32-bit processes. While WOW64
+    ; file-system redirection is active, $SYSDIR resolves to SysWOW64, where
+    ; the x64-only VCRUNTIME140_1.dll does not exist. Inspect the native x64
+    ; System32 directory with redirection disabled, then always restore it.
+    StrCpy $4 "1"
+    ${DisableX64FSRedirection}
+    ${IfNot} ${FileExists} "$SYSDIR\MSVCP140.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${EnableX64FSRedirection}
+FunctionEnd
+
 Function EnsureVCRuntime
     ; Microsoft recommends checking the installed v14 runtime version before
     ; launching the redistributable. The package is cumulative, so an equal or
@@ -238,17 +255,11 @@ Function EnsureVCRuntime
     ReadRegDWORD $2 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Bld"
     ReadRegDWORD $3 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Rbld"
 
-    ; First prefer a complete runtime already present on the machine.
-    ${If} ${FileExists} "$SYSDIR\MSVCP140.dll"
-    ${AndIf} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
-    ${AndIf} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
-        DetailPrint "Microsoft Visual C++ x64 runtime is already installed and its required DLLs are present. Skipping Redistributable setup."
-        Return
-    ${EndIf}
-
     ; If the registration exists and is at least the toolchain minimum, do not
     ; call the redist blindly. A registered runtime with missing DLLs is repaired
-    ; below; a newer runtime is never downgraded.
+    ; below; an already-installed newer runtime is never downgraded. The DLL
+    ; presence check alone is not sufficient: an older runtime can expose the
+    ; same file names.
     ${If} $0 > ${VC_RUNTIME_MIN_MAJOR}
         Goto vc_runtime_sufficient
     ${EndIf}
@@ -281,37 +292,25 @@ Function EnsureVCRuntime
     Goto vc_runtime_install
 
 vc_runtime_sufficient:
+    Call CheckVCRuntimeDlls
+    ${If} $4 != "1"
+        Goto vc_runtime_repair
+    ${EndIf}
     DetailPrint "Installed Microsoft Visual C++ x64 runtime is new enough for VoidOne. Skipping Redistributable setup."
     Return
 
+vc_runtime_repair:
+    DetailPrint "The registered runtime is new enough, but required runtime DLLs are missing; repair mode will be used."
+    StrCpy $1 "/repair /quiet /norestart"
+    Goto vc_runtime_install
+
 vc_runtime_install:
-    ${If} ${FileExists} "${VC_REDIST_FILE}"
-        DetailPrint "Using the bundled Microsoft Visual C++ x64 Redistributable."
-    ${Else}
-        DetailPrint "Bundled VC++ Redistributable payload is unavailable; downloading from Microsoft."
-        ClearErrors
-        ExecWait `"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -Uri ''${VC_REDIST_URL}'' -OutFile ''${VC_REDIST_FILE}''"` $2
-        ${If} $2 != 0
-            DetailPrint "VC++ Redistributable download failed with exit code $2."
-            IfSilent vc_download_failed_silent vc_download_failed_message
-vc_download_failed_message:
-            MessageBox MB_ICONSTOP|MB_RETRYCANCEL "VoidOne needs the Microsoft Visual C++ runtime to run.$\r$\n$\r$\nThe bundled runtime could not be used and the fallback download failed. Please check your internet connection and click Retry, or cancel the installation." IDRETRY vc_retry_download IDCANCEL vc_download_abort
-            Goto vc_retry_download
-vc_download_failed_silent:
-            Abort
-vc_retry_download:
-            Delete "${VC_REDIST_FILE}"
-            ClearErrors
-            ExecWait `"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -Uri ''${VC_REDIST_URL}'' -OutFile ''${VC_REDIST_FILE}''"` $2
-            ${If} $2 != 0
-                Goto vc_download_abort
-            ${EndIf}
-        ${EndIf}
+    ${IfNot} ${FileExists} "${VC_REDIST_FILE}"
+        DetailPrint "The bundled Microsoft Visual C++ Redistributable payload is missing."
+        Goto vc_payload_missing
     ${EndIf}
 
-    ${IfNot} ${FileExists} "${VC_REDIST_FILE}"
-        Goto vc_download_abort
-    ${EndIf}
+    DetailPrint "Using the signature-verified Microsoft Visual C++ x64 Redistributable."
 
     DetailPrint "Installing Microsoft Visual C++ runtime."
     ExecWait '"${VC_REDIST_FILE}" $1' $3
@@ -331,13 +330,8 @@ vc_install_failed_silent:
         Abort
     ${EndIf}
 
-    ${IfNot} ${FileExists} "$SYSDIR\MSVCP140.dll"
-        Goto vc_verify_failed
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
-        Goto vc_verify_failed
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
+    Call CheckVCRuntimeDlls
+    ${If} $4 != "1"
         Goto vc_verify_failed
     ${EndIf}
 
@@ -352,12 +346,12 @@ vc_verify_failed_message:
 vc_verify_failed_silent:
     Abort
 
-vc_download_abort:
+vc_payload_missing:
     Delete "${VC_REDIST_FILE}"
-    IfSilent vc_download_abort_silent vc_download_abort_message
-vc_download_abort_message:
-    MessageBox MB_ICONSTOP|MB_OK "VoidOne requires the Microsoft Visual C++ runtime. The installer cannot continue without the required runtime payload."
-vc_download_abort_silent:
+    IfSilent vc_payload_missing_silent vc_payload_missing_message
+vc_payload_missing_message:
+    MessageBox MB_ICONSTOP|MB_OK "VoidOne's installer is missing its bundled Microsoft Visual C++ runtime payload. Rebuild the installer and try again."
+vc_payload_missing_silent:
     Abort
 FunctionEnd
 
@@ -437,6 +431,12 @@ Function SystemCheckPage
     ${If} $RepairMode == "1"
         Abort
     ${EndIf}
+
+    ; Silent package verification has no interactive dialog host. Skip this
+    ; presentation-only page instead of calling nsDialogs::Create, which
+    ; returns "error" in silent mode and aborts the installer.
+    IfSilent system_check_page_done
+
     !insertmacro MUI_HEADER_TEXT "System check" "Verify that this PC is ready for VoidOne."
     nsDialogs::Create 1018
     Pop $SystemCheckDialog
@@ -476,6 +476,8 @@ Function SystemCheckPage
         ${NSD_SetText} $SystemCheckLabel "Existing installation detected: VoidOne $0 — this installer will upgrade it in place."
     ${EndIf}
     nsDialogs::Show
+
+system_check_page_done:
 FunctionEnd
 
 Function SystemCheckPageLeave
@@ -515,14 +517,33 @@ Section "Uninstall"
     SetShellVarContext all
     DetailPrint "Removing VoidOne Windows integration and shortcuts."
     Delete "$DESKTOP\${APP_NAME}.lnk"
-    RMDir /r "${START_MENU_DIR}"
+    Delete "${START_MENU_DIR}\${APP_NAME}.lnk"
+    Delete "${START_MENU_DIR}\Uninstall ${APP_NAME}.lnk"
+    RMDir "${START_MENU_DIR}"
+
+    ReadRegStr $0 HKCR "${PROTOCOL_SCHEME}\shell\open\command" ""
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_protocol_done
     DeleteRegKey HKCR "${PROTOCOL_SCHEME}"
-    DeleteRegKey HKCR ".${FILE_EXT}"
+uninstaller_protocol_done:
+
+    ReadRegStr $0 HKCR ".${FILE_EXT}" ""
+    StrCmp $0 "${APP_NAME}.ProjectFile" 0 uninstaller_fileassoc_done
+    ReadRegStr $0 HKCR "${APP_NAME}.ProjectFile\shell\open\command" ""
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"%1$\"" 0 uninstaller_fileassoc_done
     DeleteRegKey HKCR "${APP_NAME}.ProjectFile"
+    DeleteRegKey HKCR ".${FILE_EXT}"
+uninstaller_fileassoc_done:
+
+    ReadRegStr $0 HKCR "Directory\shell\VoidOne\command" ""
+    StrCmp $0 "$\"${APP_EXE_PATH}$\" $\"--game-path=%1$\"" 0 uninstaller_context_done
     DeleteRegKey HKCR "Directory\shell\VoidOne"
+uninstaller_context_done:
+
     DeleteRegKey HKLM "${UNINST_KEY}"
     DeleteRegKey HKLM "${APP_REG_KEY}"
-    RMDir /r "$INSTDIR"
+    RMDir /r "$INSTDIR\bin"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir "$INSTDIR"
 SectionEnd
 
 LangString DESC_SEC_MAIN ${LANG_ENGLISH} "Required VoidOne application files, Qt runtime, plugins, dependencies, and Microsoft Visual C++ runtime bootstrap."
@@ -537,8 +558,3 @@ LangString DESC_SEC_DESKTOP ${LANG_FARSI} "ساخت میانبر VoidOne روی 
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_STARTMENU} $(DESC_SEC_STARTMENU)
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} $(DESC_SEC_DESKTOP)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
-
-!ifdef VC_REDIST_SOURCE_TEMP
-  !delfile "${VC_REDIST_SOURCE}"
-  !undef VC_REDIST_SOURCE_TEMP
-!endif

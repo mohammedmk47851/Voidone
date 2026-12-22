@@ -18,7 +18,7 @@ Avoid debugging stale CMake cache state when the configuration itself has change
 Check the Qt kit and pass its root through `CMAKE_PREFIX_PATH`:
 
 ```powershell
-cmake --preset release -DCMAKE_PREFIX_PATH="C:\Qt\6.11.2\msvc2022_64"
+cmake --preset release -DCMAKE_PREFIX_PATH="C:\Qt\6.12.1\msvc2022_64"
 ```
 
 Confirm that the selected kit matches the compiler architecture. VoidOne's primary Windows pipeline uses MSVC x64.
@@ -29,7 +29,7 @@ Verify:
 
 - CMake is 3.25 or newer.
 - Ninja is installed and available on `PATH`.
-- Qt 6.11.x is discoverable.
+- Qt 6.12.1 (or at least 6.11.2) is discoverable.
 - You are building out of source.
 - The selected preset exists in `CMakePresets.json`.
 
@@ -92,6 +92,8 @@ package/VoidOne.exe
 package/platforms/qwindows.dll
 ```
 
+The installer also requires `/DVC_REDIST_SOURCE=<path-to-vc_redist.x64.exe>` at compile time; omitting it is a hard NSIS compile error. The package job downloads the redistributable, verifies its Authenticode signature and Microsoft signer, and passes that verified file on the `makensis` command line. Runtime and build-time downloads of the redistributable are not supported.
+
 The CI workflow validates these paths before invoking NSIS.
 
 ## Installer version errors
@@ -138,7 +140,7 @@ The portable package is created from the same `package/` directory used by the i
 
 ## Release was not published
 
-GitHub Release publication occurs only for tags matching `v*`. Pull-request and branch builds upload validation artifacts but do not publish releases.
+GitHub Release publication occurs only for tags matching `vMAJOR.MINOR.PATCH[-PRERELEASE]` after every required gate passes and the release job verifies that the tag commit is reachable from `main` or `release/*`. A tag on an unreachable commit is rejected by the ancestry gate. Pull-request and branch builds upload validation artifacts but do not publish releases.
 
 ## CI failed after a repository layout change
 

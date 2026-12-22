@@ -53,6 +53,6 @@ Audacity's reusable actions separate dependency setup, CMake configuration, buil
 
 When an AI system is given this reference, the instruction should be:
 
-> Analyze the referenced Audacity CI architecture and extract reusable engineering patterns. Adapt those patterns to VoidOne's C++23 + Qt 6.11.2 + QML/Qt Quick + SQLite + CMake + Ninja + Windows x64 architecture. Do not copy project-specific dependencies, targets, paths, packaging rules, credentials, or assumptions. Preserve VoidOne's existing product behavior unless a change is explicitly required to fix a verified build/runtime problem.
+> Analyze the referenced Audacity CI architecture and extract reusable engineering patterns. Adapt those patterns to VoidOne's C++23 + Qt 6.12.1 + QML/Qt Quick + SQLite + CMake + Ninja + Windows x64 architecture. Do not copy project-specific dependencies, targets, paths, packaging rules, credentials, or assumptions. Preserve VoidOne's existing product behavior unless a change is explicitly required to fix a verified build/runtime problem.
 
 The goal is to make VoidOne's CI more deterministic and maintainable, not to turn VoidOne into an Audacity clone.
