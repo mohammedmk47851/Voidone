@@ -224,6 +224,25 @@ mutex_abort:
 mutex_ready:
 !macroend
 
+Function CheckVCRuntimeDlls
+    ; VoidOne is x64, but NSIS installers run as 32-bit processes. While WOW64
+    ; file-system redirection is active, $SYSDIR resolves to SysWOW64, where
+    ; the x64-only VCRUNTIME140_1.dll does not exist. Inspect the native x64
+    ; System32 directory with redirection disabled, then always restore it.
+    StrCpy $4 "1"
+    ${DisableX64FSRedirection}
+    ${IfNot} ${FileExists} "$SYSDIR\MSVCP140.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
+        StrCpy $4 "0"
+    ${EndIf}
+    ${EnableX64FSRedirection}
+FunctionEnd
+
 Function EnsureVCRuntime
     ; Microsoft recommends checking the installed v14 runtime version before
     ; launching the redistributable. The package is cumulative, so an equal or
@@ -273,13 +292,8 @@ Function EnsureVCRuntime
     Goto vc_runtime_install
 
 vc_runtime_sufficient:
-    ${IfNot} ${FileExists} "$SYSDIR\MSVCP140.dll"
-        Goto vc_runtime_repair
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
-        Goto vc_runtime_repair
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
+    Call CheckVCRuntimeDlls
+    ${If} $4 != "1"
         Goto vc_runtime_repair
     ${EndIf}
     DetailPrint "Installed Microsoft Visual C++ x64 runtime is new enough for VoidOne. Skipping Redistributable setup."
@@ -316,13 +330,8 @@ vc_install_failed_silent:
         Abort
     ${EndIf}
 
-    ${IfNot} ${FileExists} "$SYSDIR\MSVCP140.dll"
-        Goto vc_verify_failed
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140.dll"
-        Goto vc_verify_failed
-    ${EndIf}
-    ${IfNot} ${FileExists} "$SYSDIR\VCRUNTIME140_1.dll"
+    Call CheckVCRuntimeDlls
+    ${If} $4 != "1"
         Goto vc_verify_failed
     ${EndIf}
 
