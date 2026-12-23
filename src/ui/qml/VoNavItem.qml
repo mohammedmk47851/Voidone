@@ -43,7 +43,7 @@ Button {
             height: 18
             radius: 2
             color: Theme.color.accent
-            x: Locale.rtl ? parent.width - width - 3 : 3
+            x: VoLocale.rtl ? parent.width - width - 3 : 3
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -60,7 +60,6 @@ Button {
 
     contentItem: RowLayout {
         spacing: Theme.space.md
-        layoutDirection: Locale.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
         VoIcon {
             Layout.alignment: control.compact ? Qt.AlignHCenter : Qt.AlignVCenter
@@ -80,7 +79,7 @@ Button {
             font.pixelSize: Theme.type.body
             font.weight: control.selected ? Theme.type.weightSemibold : Theme.type.weightRegular
             color: control.selected ? Theme.color.textPrimary : Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
     }
 

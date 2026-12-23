@@ -33,6 +33,7 @@ Item {
 
     implicitWidth: 172
     implicitHeight: 300
+    activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
     Accessible.name: gameName
     Accessible.description: platform
@@ -42,7 +43,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radius.md
-        color: tile.hovered || tile.current ? Theme.color.surfaceHover : "transparent"
+        color: tile.hovered || tile.current || tile.activeFocus ? Theme.color.surfaceHover
+                                                                 : "transparent"
 
         Behavior on color {
             ColorAnimation { duration: Theme.motion.fast }
@@ -56,7 +58,7 @@ Item {
         color: "transparent"
         border.width: 2
         border.color: Theme.color.focus
-        visible: tile.current
+        visible: tile.current || tile.activeFocus
     }
 
     MouseArea {
@@ -107,7 +109,7 @@ Item {
             anchors.left: parent.left
             anchors.margins: 4
             iconName: "more"
-            tooltip: Locale.t("card.more")
+            tooltip: VoLocale.t("card.more")
             visible: tile.hovered || tile.activeFocus
             onClicked: gameMenu.popup()
         }
@@ -117,7 +119,7 @@ Item {
             anchors.right: parent.right
             anchors.margins: 4
             iconName: tile.favorite ? "star-filled" : "star"
-            tooltip: Locale.t("card.favorite")
+            tooltip: VoLocale.t("card.favorite")
             visible: tile.favorite || tile.hovered || tile.activeFocus
             onClicked: tile.favoriteToggled()
         }
@@ -127,7 +129,7 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: Theme.space.sm
             visible: tile.hidden
-            text: Locale.t("card.hidden")
+            text: VoLocale.t("card.hidden")
             tone: "warning"
         }
 
@@ -140,7 +142,7 @@ Item {
             variant: "primary"
             size: "sm"
             iconName: "play-dark"
-            text: Locale.t("card.play")
+            text: VoLocale.t("card.play")
             onClicked: tile.launchRequested()
         }
     }
@@ -160,7 +162,7 @@ Item {
         font.pixelSize: Theme.type.subtitle
         font.weight: Theme.type.weightSemibold
         color: Theme.color.textPrimary
-        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: Text.AlignLeft
     }
 
     Text {
@@ -176,7 +178,7 @@ Item {
                 parts.push(tile.platform)
             parts.push(tile.lastPlayed > 0
                        ? VoUtil.relativeTime(tile.lastPlayed)
-                       : Locale.t("card.neverPlayed"))
+                       : VoLocale.t("card.neverPlayed"))
             return parts.join(" · ")
         }
         elide: Text.ElideRight
@@ -184,7 +186,7 @@ Item {
         font.family: Theme.type.family
         font.pixelSize: Theme.type.caption
         color: Theme.color.textSecondary
-        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: Text.AlignLeft
     }
 
     Keys.onPressed: function (event) {

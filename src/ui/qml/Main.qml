@@ -23,6 +23,8 @@ ApplicationWindow {
     property string libraryView: windowStore.libraryView
     property bool scanning: false
     property var pendingRemove: null
+    readonly property bool modalOpen: addGameDialog.opened || gameDetails.opened
+                                      || removeDialog.opened || savesPage.dialogOpen
 
     readonly property var pageOrder: ["home", "library", "saves", "activity", "settings"]
     readonly property bool hasModel: typeof gameModel !== "undefined" && gameModel !== null
@@ -32,14 +34,14 @@ ApplicationWindow {
 
     function pageLabelFor(page) {
         if (page === "library")
-            return Locale.t("nav.library")
+            return VoLocale.t("nav.library")
         if (page === "saves")
-            return Locale.t("nav.saves")
+            return VoLocale.t("nav.saves")
         if (page === "activity")
-            return Locale.t("nav.activity")
+            return VoLocale.t("nav.activity")
         if (page === "settings")
-            return Locale.t("nav.settings")
-        return Locale.t("nav.home")
+            return VoLocale.t("nav.settings")
+        return VoLocale.t("nav.home")
     }
 
     function goSearch() {
@@ -60,27 +62,27 @@ ApplicationWindow {
         if (!hasModel)
             return
         if (!exePath || exePath === "") {
-            toastHost.show(Locale.t("toast.launchFailedEmpty"), "error")
+            toastHost.show(VoLocale.t("toast.launchFailedEmpty"), "error")
             return
         }
         var display = (name && name !== "") ? name : VoUtil.baseName(exePath)
         if (gameModel.launchGame(exePath))
-            toastHost.show(Locale.t("toast.launched", display), "success")
+            toastHost.show(VoLocale.t("toast.launched", display), "success")
     }
 
     function handleLaunchFailure(reason, detail) {
         var name = gameNameForPath(detail)
         var message = ""
         if (reason === 1)
-            message = Locale.t("toast.launchFailedEmpty")
+            message = VoLocale.t("toast.launchFailedEmpty")
         else if (reason === 2)
-            message = Locale.t("toast.launchFailedMissing", name)
+            message = VoLocale.t("toast.launchFailedMissing", name)
         else if (reason === 3)
-            message = Locale.t("toast.launchFailedNotExecutable", name)
+            message = VoLocale.t("toast.launchFailedNotExecutable", name)
         else if (reason === 4)
-            message = Locale.t("toast.launchFailedStart", name)
+            message = VoLocale.t("toast.launchFailedStart", name)
         else
-            message = Locale.t("toast.launchFailed",
+            message = VoLocale.t("toast.launchFailed",
                                name !== "" ? name : VoUtil.baseName(detail))
         toastHost.show(message, "error")
     }
@@ -94,8 +96,8 @@ ApplicationWindow {
         if (!hasModel || id < 0)
             return
         gameModel.hideGame(id, true)
-        toastHost.show(Locale.t("notify.hiddenUndo"), "info",
-                       Locale.t("toast.undo"), function () {
+        toastHost.show(VoLocale.t("notify.hiddenUndo"), "info",
+                       VoLocale.t("toast.undo"), function () {
             if (root.hasModel)
                 gameModel.hideGame(id, false)
         })
@@ -107,7 +109,7 @@ ApplicationWindow {
         var game = gameModel.getGameDetails(id)
         gameModel.hideGame(id, false)
         if (game && game.name !== undefined)
-            toastHost.show(Locale.t("toast.unhidden", String(game.name)), "success")
+            toastHost.show(VoLocale.t("toast.unhidden", String(game.name)), "success")
     }
 
     function askRemove(id, name) {
@@ -125,14 +127,14 @@ ApplicationWindow {
         var entry = pendingRemove
         pendingRemove = null
         if (gameModel.removeGame(entry.id))
-            toastHost.show(Locale.t("details.removedToast", entry.name), "success")
+            toastHost.show(VoLocale.t("details.removedToast", entry.name), "success")
         else
-            toastHost.show(Locale.t("toast.error"), "error")
+            toastHost.show(VoLocale.t("toast.error"), "error")
     }
 
     function openGameFolder(path) {
         if (!VoUtil.openFolder(VoUtil.dirName(path)))
-            toastHost.show(Locale.t("details.openFolderFailed"), "error")
+            toastHost.show(VoLocale.t("details.openFolderFailed"), "error")
     }
 
     function startSteamScan() {
@@ -141,7 +143,7 @@ ApplicationWindow {
         scanning = true
         scanWatchdog.restart()
         steamScanner.startAsyncScan()
-        toastHost.show(Locale.t("library.scanning"), "info")
+        toastHost.show(VoLocale.t("library.scanning"), "info")
     }
 
     // --------------------------------------------------------------- window --
@@ -194,13 +196,17 @@ ApplicationWindow {
                        && savedX < Screen.virtualX + availableWidth - minVisible
         var visibleY = savedY > Screen.virtualY - 40
                        && savedY < Screen.virtualY + availableHeight - minVisible
-        if (savedX >= 0 && savedY >= 0 && visibleX && visibleY) {
+        // -1 is the "never saved" sentinel; negative coordinates are valid on
+        // monitors left of or above the primary display.
+        if (savedX !== -1 && savedY !== -1 && visibleX && visibleY) {
             x = savedX
             y = savedY
         } else {
             x = Screen.virtualX + Math.round((availableWidth - width) / 2)
             y = Screen.virtualY + Math.round((availableHeight - height) / 2)
         }
+        // Start with no arbitrary control focused; Tab enters the focus chain.
+        contentItem.forceActiveFocus()
     }
 
     onClosing: {
@@ -216,26 +222,28 @@ ApplicationWindow {
 
     // ------------------------------------------------------------ shortcuts --
     Shortcut {
-        sequence: StandardKey.Find
+        sequences: [StandardKey.Find]
+        enabled: !root.modalOpen
         onActivated: root.goSearch()
     }
 
     Shortcut {
-        sequence: StandardKey.New
+        sequences: [StandardKey.New]
+        enabled: !root.modalOpen
         onActivated: addGameDialog.open()
     }
 
-    Shortcut { sequence: "Ctrl+1"; onActivated: root.currentPage = "home" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: root.currentPage = "library" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: root.currentPage = "saves" }
-    Shortcut { sequence: "Ctrl+4"; onActivated: root.currentPage = "activity" }
-    Shortcut { sequence: "Ctrl+5"; onActivated: root.currentPage = "settings" }
+    Shortcut { sequence: "Ctrl+1"; enabled: !root.modalOpen; onActivated: root.currentPage = "home" }
+    Shortcut { sequence: "Ctrl+2"; enabled: !root.modalOpen; onActivated: root.currentPage = "library" }
+    Shortcut { sequence: "Ctrl+3"; enabled: !root.modalOpen; onActivated: root.currentPage = "saves" }
+    Shortcut { sequence: "Ctrl+4"; enabled: !root.modalOpen; onActivated: root.currentPage = "activity" }
+    Shortcut { sequence: "Ctrl+5"; enabled: !root.modalOpen; onActivated: root.currentPage = "settings" }
 
     // ---------------------------------------------------------------- shell --
     Item {
         id: shell
         anchors.fill: parent
-        LayoutMirroring.enabled: Locale.rtl
+        LayoutMirroring.enabled: VoLocale.rtl
         LayoutMirroring.childrenInherit: true
 
         RowLayout {
@@ -292,17 +300,17 @@ ApplicationWindow {
                                 font.pixelSize: Theme.type.subtitle
                                 font.weight: Theme.type.weightSemibold
                                 color: Theme.color.textPrimary
-                                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                                horizontalAlignment: Text.AlignLeft
                             }
 
                             Text {
                                 width: parent.width
-                                text: Locale.t("app.tagline")
+                                text: VoLocale.t("app.tagline")
                                 elide: Text.ElideRight
                                 font.family: Theme.type.family
                                 font.pixelSize: Theme.type.micro
                                 color: Theme.color.textTertiary
-                                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                                horizontalAlignment: Text.AlignLeft
                             }
                         }
                     }
@@ -321,7 +329,7 @@ ApplicationWindow {
                         compact: root.railCompact
                         selected: root.currentPage === "home"
                         iconName: "home"
-                        label: Locale.t("nav.home")
+                        label: VoLocale.t("nav.home")
                         onClicked: root.currentPage = "home"
                     }
 
@@ -331,7 +339,7 @@ ApplicationWindow {
                         compact: root.railCompact
                         selected: root.currentPage === "library"
                         iconName: "library"
-                        label: Locale.t("nav.library")
+                        label: VoLocale.t("nav.library")
                         onClicked: root.currentPage = "library"
                     }
 
@@ -341,7 +349,7 @@ ApplicationWindow {
                         compact: root.railCompact
                         selected: root.currentPage === "saves"
                         iconName: "shield"
-                        label: Locale.t("nav.saves")
+                        label: VoLocale.t("nav.saves")
                         onClicked: root.currentPage = "saves"
                     }
 
@@ -351,7 +359,7 @@ ApplicationWindow {
                         compact: root.railCompact
                         selected: root.currentPage === "activity"
                         iconName: "activity"
-                        label: Locale.t("nav.activity")
+                        label: VoLocale.t("nav.activity")
                         onClicked: root.currentPage = "activity"
                     }
 
@@ -361,7 +369,7 @@ ApplicationWindow {
                         compact: root.railCompact
                         selected: root.currentPage === "settings"
                         iconName: "settings"
-                        label: Locale.t("nav.settings")
+                        label: VoLocale.t("nav.settings")
                         onClicked: root.currentPage = "settings"
                     }
 
@@ -375,27 +383,27 @@ ApplicationWindow {
                             boxSize: root.railCompact ? 28 : 32
                             iconSize: 16
                             iconName: "globe"
-                            tooltip: Locale.t("a11y.language")
-                            onClicked: Locale.toggleLanguage()
+                            tooltip: VoLocale.t("a11y.language")
+                            onClicked: VoLocale.toggleLanguage()
                         }
 
                         Text {
                             visible: !root.railCompact
                             Layout.fillWidth: true
-                            text: Locale.isPersian ? "فارسی" : "English"
+                            text: VoLocale.isPersian ? "فارسی" : "English"
                             elide: Text.ElideRight
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.caption
                             color: Theme.color.textSecondary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         VoIconButton {
                             boxSize: root.railCompact ? 28 : 32
                             iconSize: 16
                             iconName: "panel"
-                            tooltip: root.railCompact ? Locale.t("a11y.expandRail")
-                                                      : Locale.t("a11y.collapseRail")
+                            tooltip: root.railCompact ? VoLocale.t("a11y.expandRail")
+                                                      : VoLocale.t("a11y.collapseRail")
                             onClicked: root.railCompact = !root.railCompact
                         }
                     }
@@ -428,28 +436,28 @@ ApplicationWindow {
                         }
 
                         Text {
-                            text: Locale.isPersian ? root.pageLabel
+                            text: VoLocale.isPersian ? root.pageLabel
                                                    : root.pageLabel.toUpperCase()
                             elide: Text.ElideRight
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.micro
                             font.weight: Theme.type.weightSemibold
-                            font.letterSpacing: Locale.isPersian ? 0 : 1.2
+                            font.letterSpacing: VoLocale.isPersian ? 0 : 1.2
                             color: Theme.color.textTertiary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         Item { Layout.fillWidth: true }
 
                         VoIconButton {
                             iconName: "search"
-                            tooltip: Locale.t("a11y.search")
+                            tooltip: VoLocale.t("a11y.search")
                             onClicked: root.goSearch()
                         }
 
                         VoButton {
-                            text: root.scanning ? Locale.t("action.scanning")
-                                                : Locale.t("action.scanSteam")
+                            text: root.scanning ? VoLocale.t("action.scanning")
+                                                : VoLocale.t("action.scanSteam")
                             enabled: !root.scanning
                             onClicked: root.startSteamScan()
                         }
@@ -457,7 +465,7 @@ ApplicationWindow {
                         VoButton {
                             variant: "primary"
                             iconName: "add-dark"
-                            text: Locale.t("action.addGame")
+                            text: VoLocale.t("action.addGame")
                             onClicked: addGameDialog.open()
                         }
                     }
@@ -530,12 +538,16 @@ ApplicationWindow {
             }
         }
 
-        VoToastHost {
-            id: toastHost
-            anchors.fill: parent
-            anchors.margins: Theme.space.lg
-            z: 100
-        }
+    }
+
+    // Toasts live in the overlaid layer above modal dialogs, so feedback from
+    // actions inside a dialog is never hidden behind the scrim.
+    VoToastHost {
+        id: toastHost
+        parent: Overlay.overlay
+        anchors.fill: parent
+        anchors.margins: Theme.space.lg
+        z: 10000
     }
 
     // -------------------------------------------------------------- dialogs --
@@ -557,11 +569,11 @@ ApplicationWindow {
 
     VoConfirmDialog {
         id: removeDialog
-        title: Locale.t("details.removeTitle")
+        title: VoLocale.t("details.removeTitle")
         message: root.pendingRemove !== null
-                 ? Locale.t("details.removeBody", root.pendingRemove.name)
+                 ? VoLocale.t("details.removeBody", root.pendingRemove.name)
                  : ""
-        confirmText: Locale.t("details.removeConfirm")
+        confirmText: VoLocale.t("details.removeConfirm")
         destructive: true
         onConfirmed: {
             removeDialog.close()
@@ -585,13 +597,15 @@ ApplicationWindow {
             scanWatchdog.stop()
             if (root.hasModel)
                 gameModel.loadGamesFromDatabase()
-            toastHost.show(Locale.t("library.scanDone", Locale.num(count)), "success")
+            toastHost.show(VoLocale.t("library.scanDone", VoLocale.num(count)), "success")
         }
 
         function onScanFailed(message) {
             root.scanning = false
             scanWatchdog.stop()
-            toastHost.show(Locale.t("errors.scanFailed", message), "error")
+            // Keep backend detail in the log; the UI stays localized.
+            console.warn("Steam scan failed:", message)
+            toastHost.show(VoLocale.t("errors.scanFailed"), "error")
         }
     }
 
@@ -602,7 +616,7 @@ ApplicationWindow {
         repeat: false
         onTriggered: {
             root.scanning = false
-            toastHost.show(Locale.t("library.scanTimeout"), "error")
+            toastHost.show(VoLocale.t("library.scanTimeout"), "error")
         }
     }
 }

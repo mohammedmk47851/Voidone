@@ -25,12 +25,12 @@ VoMenu {
     width: 224
 
     VoMenuItem {
-        text: Locale.t("action.play")
+        text: VoLocale.t("action.play")
         onTriggered: menu.launchRequested()
     }
 
     VoMenuItem {
-        text: Locale.t("action.details")
+        text: VoLocale.t("action.details")
         onTriggered: menu.detailsRequested()
     }
 
@@ -43,12 +43,12 @@ VoMenu {
     }
 
     VoMenuItem {
-        text: menu.favorite ? Locale.t("action.unfavorite") : Locale.t("action.favorite")
+        text: menu.favorite ? VoLocale.t("action.unfavorite") : VoLocale.t("action.favorite")
         onTriggered: menu.favoriteToggled()
     }
 
     VoMenuItem {
-        text: menu.hidden ? Locale.t("action.unhide") : Locale.t("action.hide")
+        text: menu.hidden ? VoLocale.t("action.unhide") : VoLocale.t("action.hide")
         onTriggered: {
             if (menu.hidden)
                 menu.unhideRequested()
@@ -58,7 +58,7 @@ VoMenu {
     }
 
     VoMenuItem {
-        text: Locale.t("action.openFolder")
+        text: VoLocale.t("action.openFolder")
         onTriggered: menu.openFolderRequested()
     }
 
@@ -71,7 +71,7 @@ VoMenu {
     }
 
     VoMenuItem {
-        text: Locale.t("action.remove")
+        text: VoLocale.t("action.remove")
         onTriggered: menu.removeRequested()
     }
 }

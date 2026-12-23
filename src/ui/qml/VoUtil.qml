@@ -104,7 +104,7 @@ QtObject {
         if (bytes === undefined || bytes === null || bytes < 0)
             return ""
         if (bytes < 1024)
-            return Locale.num(bytes) + " B"
+            return VoLocale.num(bytes) + " B"
         var units = ["KB", "MB", "GB", "TB"]
         var value = bytes
         var index = -1
@@ -113,38 +113,38 @@ QtObject {
             ++index
         } while (value >= 1024 && index < units.length - 1)
         var rounded = value >= 10 ? value.toFixed(0) : value.toFixed(1)
-        return Locale.num(rounded) + " " + units[index]
+        return VoLocale.num(rounded) + " " + units[index]
     }
 
     function dateTime(seconds) {
         if (!seconds || seconds <= 0)
-            return Locale.t("common.never")
-        return Locale.num(Qt.formatDateTime(new Date(seconds * 1000), "yyyy-MM-dd HH:mm"))
+            return VoLocale.t("common.never")
+        return VoLocale.num(Qt.formatDateTime(new Date(seconds * 1000), "yyyy-MM-dd HH:mm"))
     }
 
     function dateOnly(seconds) {
         if (!seconds || seconds <= 0)
-            return Locale.t("common.never")
-        return Locale.num(Qt.formatDate(new Date(seconds * 1000), "yyyy-MM-dd"))
+            return VoLocale.t("common.never")
+        return VoLocale.num(Qt.formatDate(new Date(seconds * 1000), "yyyy-MM-dd"))
     }
 
     function relativeTime(seconds) {
         if (!seconds || seconds <= 0)
-            return Locale.t("common.never")
+            return VoLocale.t("common.never")
         var diff = Math.floor(Date.now() / 1000) - seconds
         if (diff < 0)
-            return Locale.t("time.justNow")
+            return VoLocale.t("time.justNow")
         if (diff < 60)
-            return Locale.t("time.justNow")
+            return VoLocale.t("time.justNow")
         if (diff < 3600)
-            return Locale.t("time.minutesAgo", Locale.num(Math.floor(diff / 60)))
+            return VoLocale.t("time.minutesAgo", VoLocale.num(Math.floor(diff / 60)))
         if (diff < 86400)
-            return Locale.t("time.hoursAgo", Locale.num(Math.floor(diff / 3600)))
+            return VoLocale.t("time.hoursAgo", VoLocale.num(Math.floor(diff / 3600)))
         var days = Math.floor(diff / 86400)
         if (days === 1)
-            return Locale.t("time.yesterday")
+            return VoLocale.t("time.yesterday")
         if (days < 7)
-            return Locale.t("time.daysAgo", Locale.num(days))
+            return VoLocale.t("time.daysAgo", VoLocale.num(days))
         return dateOnly(seconds)
     }
 
@@ -183,6 +183,6 @@ QtObject {
     }
 
     function pluralGames(count) {
-        return Locale.t("library.count", Locale.num(count))
+        return VoLocale.t("library.count", VoLocale.num(count))
     }
 }

@@ -10,7 +10,7 @@ import QtQuick.Layouts
 VoDialog {
     id: dialog
 
-    title: dialog.gameName !== "" ? dialog.gameName : Locale.t("details.title")
+    title: dialog.gameName !== "" ? dialog.gameName : VoLocale.t("details.title")
     subtitle: dialog.platform + (dialog.source !== "" ? " · " + dialog.source : "")
     iconName: "library"
     preferredWidth: 720
@@ -46,7 +46,7 @@ VoDialog {
             return
         var game = gameModel.getGameDetails(id)
         if (!game || game.id === undefined) {
-            notify(Locale.t("toast.error"), "error")
+            notify(VoLocale.t("toast.error"), "error")
             return
         }
         gameId = game.id
@@ -71,8 +71,23 @@ VoDialog {
     function saveOptions() {
         if (!hasModel || gameId < 0)
             return
-        gameModel.updateLaunchOptions(gameId, argsField.text, dirField.text)
-        dialog.notify(Locale.t("details.saved"), "success")
+        var args = argsField.text
+        var workDir = dirField.text
+        gameModel.updateLaunchOptions(gameId, args, workDir)
+        // updateLaunchOptions returns void; confirm the stored values by reading
+        // the record back so database failures are not reported as success.
+        var saved = gameModel.getGameDetails(gameId)
+        var ok = saved && saved.id !== undefined
+                 && String(saved.launchArgs || "") === args
+                 && String(saved.workingDir || "") === workDir
+        if (ok) {
+            dialog.launchArgs = args
+            dialog.workingDir = workDir
+            dialog.notify(VoLocale.t("details.saved"), "success")
+        } else {
+            console.warn("Could not save launch options for game", gameId)
+            dialog.notify(VoLocale.t("details.saveFailed"), "error")
+        }
     }
 
     // --------------------------------------------------------------- header art
@@ -104,12 +119,12 @@ VoDialog {
                     font.pixelSize: Theme.type.title
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 VoBadge {
                     visible: dialog.hidden
-                    text: Locale.t("card.hidden")
+                    text: VoLocale.t("card.hidden")
                     tone: "warning"
                 }
 
@@ -117,7 +132,7 @@ VoDialog {
                     toggle: true
                     selected: dialog.favorite
                     iconName: dialog.favorite ? "star-filled" : "star"
-                    tooltip: Locale.t("a11y.favorite")
+                    tooltip: VoLocale.t("a11y.favorite")
                     onClicked: {
                         dialog.favorite = !dialog.favorite
                         dialog.favoriteToggled(dialog.gameId, dialog.favorite)
@@ -127,23 +142,23 @@ VoDialog {
 
             Text {
                 Layout.fillWidth: true
-                text: Locale.t("details.lastPlayed") + ": "
-                      + (dialog.lastPlayed > 0
-                         ? VoUtil.relativeTime(dialog.lastPlayed)
-                         : Locale.t("common.never"))
+                text: VoLocale.t("details.lastPlayedValue",
+                                 dialog.lastPlayed > 0
+                                 ? VoUtil.relativeTime(dialog.lastPlayed)
+                                 : VoLocale.t("common.never"))
                 font.family: Theme.type.family
                 font.pixelSize: Theme.type.caption
                 color: Theme.color.textSecondary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
 
             Text {
                 Layout.fillWidth: true
-                text: Locale.t("details.playCount") + ": " + Locale.num(dialog.playCount)
+                text: VoLocale.t("details.playCountValue", VoLocale.num(dialog.playCount))
                 font.family: Theme.type.family
                 font.pixelSize: Theme.type.caption
                 color: Theme.color.textSecondary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
         }
     }
@@ -171,12 +186,12 @@ VoDialog {
             Text {
                 id: missingText
                 Layout.fillWidth: true
-                text: Locale.t("details.notFound")
+                text: VoLocale.t("details.notFound")
                 wrapMode: Text.WordWrap
                 font.family: Theme.type.family
                 font.pixelSize: Theme.type.caption
                 color: Theme.color.textPrimary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
         }
     }
@@ -186,13 +201,13 @@ VoDialog {
         spacing: Theme.space.sm
 
         VoChip {
-            text: Locale.t("details.tab.overview")
+            text: VoLocale.t("details.tab.overview")
             selected: dialog.tab === 0
             onClicked: dialog.tab = 0
         }
 
         VoChip {
-            text: Locale.t("details.tab.launch")
+            text: VoLocale.t("details.tab.launch")
             selected: dialog.tab === 1
             onClicked: dialog.tab = 1
         }
@@ -206,31 +221,31 @@ VoDialog {
 
         VoInfoRow {
             width: parent.width
-            label: Locale.t("details.platform")
+            label: VoLocale.t("details.platform")
             value: dialog.platform
         }
 
         VoInfoRow {
             width: parent.width
-            label: Locale.t("details.source")
+            label: VoLocale.t("details.source")
             value: dialog.source
         }
 
         VoInfoRow {
             width: parent.width
-            label: Locale.t("details.executable")
+            label: VoLocale.t("details.executable")
             value: dialog.exePath
 
             VoIconButton {
                 iconName: "folder-open"
-                tooltip: Locale.t("action.openFolder")
+                tooltip: VoLocale.t("action.openFolder")
                 onClicked: dialog.openFolderRequested(dialog.exePath)
             }
         }
 
         VoInfoRow {
             width: parent.width
-            label: Locale.t("details.workingDir")
+            label: VoLocale.t("details.workingDir")
             value: dialog.workingDir !== "" ? dialog.workingDir
                                             : VoUtil.dirName(dialog.exePath)
         }
@@ -245,17 +260,17 @@ VoDialog {
         VoTextField {
             id: argsField
             width: parent.width
-            label: Locale.t("details.launchArgs")
-            placeholder: Locale.t("details.argsPlaceholder")
-            helper: Locale.t("details.argsHelp")
+            label: VoLocale.t("details.launchArgs")
+            placeholder: VoLocale.t("details.argsPlaceholder")
+            helper: VoLocale.t("details.argsHelp")
         }
 
         VoTextField {
             id: dirField
             width: parent.width
-            label: Locale.t("details.workingDir")
+            label: VoLocale.t("details.workingDir")
             placeholder: VoUtil.dirName(dialog.exePath)
-            helper: Locale.t("details.workdirHelp")
+            helper: VoLocale.t("details.workdirHelp")
         }
 
         RowLayout {
@@ -265,7 +280,7 @@ VoDialog {
             Item { Layout.fillWidth: true }
 
             VoButton {
-                text: Locale.t("details.saveOptions")
+                text: VoLocale.t("details.saveOptions")
                 onClicked: dialog.saveOptions()
             }
         }
@@ -279,7 +294,7 @@ VoDialog {
         VoButton {
             variant: "primary"
             iconName: "play-dark"
-            text: Locale.t("action.play")
+            text: VoLocale.t("action.play")
             enabled: dialog.exists
             onClicked: {
                 dialog.close()
@@ -288,14 +303,14 @@ VoDialog {
         }
 
         VoButton {
-            text: Locale.t("action.openFolder")
+            text: VoLocale.t("action.openFolder")
             onClicked: dialog.openFolderRequested(dialog.exePath)
         }
 
         Item { Layout.fillWidth: true }
 
         VoButton {
-            text: dialog.hidden ? Locale.t("action.unhide") : Locale.t("action.hide")
+            text: dialog.hidden ? VoLocale.t("action.unhide") : VoLocale.t("action.hide")
             onClicked: {
                 dialog.close()
                 if (dialog.hidden)
@@ -307,7 +322,7 @@ VoDialog {
 
         VoButton {
             variant: "danger"
-            text: Locale.t("action.remove")
+            text: VoLocale.t("action.remove")
             onClicked: {
                 dialog.close()
                 dialog.removeRequested(dialog.gameId, dialog.gameName)

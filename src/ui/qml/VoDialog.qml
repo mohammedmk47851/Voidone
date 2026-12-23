@@ -43,7 +43,7 @@ Popup {
     contentItem: Column {
         id: layout
         width: popup.availableWidth
-        LayoutMirroring.enabled: Locale.rtl
+        LayoutMirroring.enabled: VoLocale.rtl
         LayoutMirroring.childrenInherit: true
 
         Item {
@@ -85,7 +85,7 @@ Popup {
                     font.pixelSize: Theme.type.title
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Text {
@@ -96,7 +96,7 @@ Popup {
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
@@ -106,7 +106,7 @@ Popup {
                 anchors.rightMargin: Theme.space.md
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "close"
-                tooltip: Locale.t("a11y.close")
+                tooltip: VoLocale.t("a11y.close")
                 onClicked: popup.close()
             }
         }

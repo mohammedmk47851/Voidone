@@ -17,7 +17,7 @@ Item {
         anchors.fill: parent
         source: icon.name === ""
                 ? ""
-                : "qrc:/qt/qml/VoidOne.App/assets/ui/icons/" + icon.name + ".svg"
+                : "qrc:/qt/qml/VoidOne/App/assets/ui/icons/" + icon.name + ".svg"
         sourceSize.width: icon.iconSize * 2
         sourceSize.height: icon.iconSize * 2
         fillMode: Image.PreserveAspectFit

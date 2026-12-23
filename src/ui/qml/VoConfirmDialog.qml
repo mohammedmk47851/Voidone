@@ -31,7 +31,7 @@ VoDialog {
             font.family: Theme.type.family
             font.pixelSize: Theme.type.body
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Item {
@@ -44,7 +44,7 @@ VoDialog {
                 spacing: Theme.space.sm
 
                 VoButton {
-                    text: Locale.t("action.cancel")
+                    text: VoLocale.t("action.cancel")
                     onClicked: dialog.close()
                 }
 

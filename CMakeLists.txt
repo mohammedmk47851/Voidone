@@ -162,7 +162,7 @@ endif()
 qt_add_executable(VoidOne src/main.cpp ${VOIDONE_EXE_EXTRA_SOURCES})
 set_source_files_properties(
     src/ui/qml/Theme.qml
-    src/ui/qml/Locale.qml
+    src/ui/qml/VoLocale.qml
     src/ui/qml/VoUtil.qml
     src/ui/qml/BackupSettings.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE
@@ -173,7 +173,7 @@ qt_add_qml_module(VoidOne
     QML_FILES
         src/ui/qml/Main.qml
         src/ui/qml/Theme.qml
-        src/ui/qml/Locale.qml
+        src/ui/qml/VoLocale.qml
         src/ui/qml/VoUtil.qml
         src/ui/qml/BackupSettings.qml
         src/ui/qml/HomePage.qml

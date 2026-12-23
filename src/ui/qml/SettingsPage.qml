@@ -26,20 +26,23 @@ Item {
     }
 
     function copyDiagnostics() {
+        var notSet = VoLocale.t("settings.notSet")
         var lines = [
             "VoidOne " + infoValue("version"),
             "Qt " + infoValue("qtVersion"),
-            "Language " + Locale.language,
-            "Data " + infoValue("dataDir"),
-            "Database " + infoValue("databaseFile"),
-            "Log " + infoValue("logFile"),
-            "Save folder " + (BackupSettings.saveDir !== "" ? BackupSettings.saveDir : "(not set)"),
-            "Backup destination " + (BackupSettings.backupDir !== "" ? BackupSettings.backupDir : "(not set)")
+            VoLocale.t("settings.diagLanguage") + " " + VoLocale.language,
+            VoLocale.t("settings.diagData") + " " + infoValue("dataDir"),
+            VoLocale.t("settings.diagDatabase") + " " + infoValue("databaseFile"),
+            VoLocale.t("settings.diagLog") + " " + infoValue("logFile"),
+            VoLocale.t("settings.diagSaveFolder") + " "
+                + (BackupSettings.saveDir !== "" ? BackupSettings.saveDir : notSet),
+            VoLocale.t("settings.diagBackupDest") + " "
+                + (BackupSettings.backupDir !== "" ? BackupSettings.backupDir : notSet)
         ]
         diagnostics.text = lines.join("\n")
         diagnostics.selectAll()
         diagnostics.copy()
-        page.notify(Locale.t("settings.copied"), "success")
+        page.notify(VoLocale.t("settings.copied"), "success")
     }
 
     Flickable {
@@ -64,61 +67,61 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: Locale.t("settings.title")
+                    text: VoLocale.t("settings.title")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.display
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Text {
                     width: parent.width
-                    text: Locale.t("settings.subtitle")
+                    text: VoLocale.t("settings.subtitle")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.body
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             // -------------------------------------------------------- language
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.language")
-                description: Locale.t("settings.languageHelp")
+                title: VoLocale.t("settings.language")
+                description: VoLocale.t("settings.languageHelp")
 
                 Row {
                     spacing: Theme.space.sm
 
                     VoChip {
-                        text: Locale.t("settings.english")
-                        selected: Locale.language === "en"
-                        onClicked: Locale.setLanguage("en")
+                        text: VoLocale.t("settings.english")
+                        selected: VoLocale.language === "en"
+                        onClicked: VoLocale.setLanguage("en")
                     }
 
                     VoChip {
-                        text: Locale.t("settings.persian")
-                        selected: Locale.language === "fa"
-                        onClicked: Locale.setLanguage("fa")
+                        text: VoLocale.t("settings.persian")
+                        selected: VoLocale.language === "fa"
+                        onClicked: VoLocale.setLanguage("fa")
                     }
                 }
 
                 Text {
                     width: parent.width
-                    text: Locale.t("settings.resetHint")
+                    text: VoLocale.t("settings.resetHint")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textTertiary
                     wrapMode: Text.WordWrap
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             // ------------------------------------------------------ appearance
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.appearance")
+                title: VoLocale.t("settings.appearance")
 
                 RowLayout {
                     width: parent.width
@@ -152,17 +155,17 @@ Item {
                             font.pixelSize: Theme.type.body
                             font.weight: Theme.type.weightSemibold
                             color: Theme.color.textPrimary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         Text {
                             width: parent.width
-                            text: Locale.t("settings.appearanceHelp")
+                            text: VoLocale.t("settings.appearanceHelp")
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.caption
                             color: Theme.color.textSecondary
                             wrapMode: Text.WordWrap
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
                     }
                 }
@@ -171,15 +174,15 @@ Item {
             // ------------------------------------------------------- protection
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.protection")
-                description: Locale.t("settings.protectionHelp")
+                title: VoLocale.t("settings.protection")
+                description: VoLocale.t("settings.protectionHelp")
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("saves.statusLabel")
+                    label: VoLocale.t("saves.statusLabel")
                     value: page.protectionConfigured
-                           ? Locale.t("saves.configured")
-                           : Locale.t("saves.notConfigured")
+                           ? VoLocale.t("saves.configured")
+                           : VoLocale.t("saves.notConfigured")
                 }
 
                 RowLayout {
@@ -189,7 +192,7 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     VoButton {
-                        text: Locale.t("settings.openSaves")
+                        text: VoLocale.t("settings.openSaves")
                         onClicked: page.openSavesRequested()
                     }
                 }
@@ -198,42 +201,42 @@ Item {
             // ---------------------------------------------------------- storage
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.storage")
+                title: VoLocale.t("settings.storage")
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("settings.dataFolder")
+                    label: VoLocale.t("settings.dataFolder")
                     value: page.dataDir
 
                     VoIconButton {
                         iconName: "folder-open"
-                        tooltip: Locale.t("settings.openData")
+                        tooltip: VoLocale.t("settings.openData")
                         enabled: page.dataDir !== ""
                         onClicked: {
                             if (!VoUtil.openFolder(page.dataDir))
-                                page.notify(Locale.t("saves.openFailed"), "error")
+                                page.notify(VoLocale.t("saves.openFailed"), "error")
                         }
                     }
                 }
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("settings.database")
+                    label: VoLocale.t("settings.database")
                     value: page.databaseFile
                 }
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("settings.logFile")
+                    label: VoLocale.t("settings.logFile")
                     value: page.logFile
 
                     VoIconButton {
                         iconName: "folder-open"
-                        tooltip: Locale.t("settings.openLogs")
+                        tooltip: VoLocale.t("settings.openLogs")
                         enabled: page.logFile !== ""
                         onClicked: {
                             if (!VoUtil.openFolder(VoUtil.dirName(page.logFile)))
-                                page.notify(Locale.t("saves.openFailed"), "error")
+                                page.notify(VoLocale.t("saves.openFailed"), "error")
                         }
                     }
                 }
@@ -242,16 +245,16 @@ Item {
             // ------------------------------------------------------ diagnostics
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.diagnostics")
+                title: VoLocale.t("settings.diagnostics")
 
                 Text {
                     width: parent.width
-                    text: Locale.t("settings.aboutBody")
+                    text: VoLocale.t("settings.diagnosticsBody")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 RowLayout {
@@ -262,7 +265,7 @@ Item {
 
                     VoButton {
                         iconName: "file"
-                        text: Locale.t("settings.copyDiagnostics")
+                        text: VoLocale.t("settings.copyDiagnostics")
                         onClicked: page.copyDiagnostics()
                     }
                 }
@@ -271,18 +274,18 @@ Item {
             // ------------------------------------------------------------- about
             VoSection {
                 width: parent.width
-                title: Locale.t("settings.about")
-                description: Locale.t("settings.aboutBody")
+                title: VoLocale.t("settings.about")
+                description: VoLocale.t("settings.aboutBody")
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("settings.version")
+                    label: VoLocale.t("settings.version")
                     value: page.version
                 }
 
                 VoInfoRow {
                     width: parent.width
-                    label: Locale.t("settings.qtVersion")
+                    label: VoLocale.t("settings.qtVersion")
                     value: page.qtVersion
                 }
             }

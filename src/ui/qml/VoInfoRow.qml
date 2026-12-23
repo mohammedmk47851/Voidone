@@ -30,7 +30,7 @@ RowLayout {
         font.family: Theme.type.family
         font.pixelSize: Theme.type.caption
         color: Theme.color.textSecondary
-        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: Text.AlignLeft
     }
 
     Text {
@@ -43,7 +43,7 @@ RowLayout {
         font.family: Theme.type.family
         font.pixelSize: Theme.type.body
         color: Theme.color.textPrimary
-        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: Text.AlignLeft
 
         HoverHandler {
             id: valueHover
