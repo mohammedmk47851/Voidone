@@ -11,8 +11,8 @@ import QtQuick.Dialogs
 VoDialog {
     id: dialog
 
-    title: Locale.t("add.title")
-    subtitle: Locale.t("add.stepOf", Locale.num(step + 1), Locale.num(3))
+    title: VoLocale.t("add.title")
+    subtitle: VoLocale.t("add.stepOf", VoLocale.num(step + 1), VoLocale.num(3))
     iconName: "add"
     preferredWidth: 680
     maxBodyHeight: 560
@@ -23,6 +23,7 @@ VoDialog {
     property string duplicateName: ""
     property var candidates: []
     property bool scanning: false
+    property bool nameAuto: true
 
     signal notify(string message, string kind)
 
@@ -38,6 +39,7 @@ VoDialog {
         duplicateName = ""
         candidates = []
         scanning = false
+        nameAuto = true
         nameField.text = ""
         scanTimer.stop()
     }
@@ -51,14 +53,38 @@ VoDialog {
             duplicateName = String(found.name)
     }
 
+    function applyNameSuggestion() {
+        if (nameAuto || nameField.text.trim() === "") {
+            nameField.text = selectedExecutable !== ""
+                    ? VoUtil.baseName(selectedExecutable).replace(/\.exe$/i, "")
+                    : ""
+            nameAuto = true
+        }
+    }
+
+    function selectCandidate(path) {
+        if (!path || path === "")
+            return
+        selectedExecutable = path
+        applyNameSuggestion()
+        updateDuplicate()
+    }
+
+    function goToDetails() {
+        if (selectedExecutable === "")
+            return
+        applyNameSuggestion()
+        updateDuplicate()
+        step = 2
+    }
+
     function chooseExecutable(path) {
         if (!path || path === "")
             return
         selectedExecutable = path
         selectedFolder = VoUtil.dirName(path)
         candidates = []
-        if (nameField.text.trim() === "")
-            nameField.text = VoUtil.baseName(path).replace(/\.exe$/i, "")
+        applyNameSuggestion()
         updateDuplicate()
         step = 2
     }
@@ -70,6 +96,7 @@ VoDialog {
         selectedExecutable = ""
         candidates = []
         duplicateName = ""
+        applyNameSuggestion()
         scanning = true
         step = 1
         scanTimer.restart()
@@ -79,26 +106,30 @@ VoDialog {
         if (!hasModel)
             return
         if (selectedExecutable === "") {
-            notify(Locale.t("add.invalidExe"), "error")
+            notify(VoLocale.t("add.invalidExe"), "error")
             return
         }
         var displayName = nameField.text.trim()
         if (displayName === "") {
-            notify(Locale.t("add.nameRequired"), "error")
+            notify(VoLocale.t("add.nameRequired"), "error")
             return
         }
         if (gameModel.addNewGame(displayName, selectedExecutable, "")) {
             notify(dialog.duplicateName !== ""
-                   ? Locale.t("add.updated", displayName)
-                   : Locale.t("add.added", displayName),
+                   ? VoLocale.t("add.updated", displayName)
+                   : VoLocale.t("add.added", displayName),
                    "success")
             dialog.close()
         } else {
-            notify(Locale.t("add.failed"), "error")
+            notify(VoLocale.t("add.failed"), "error")
         }
     }
 
     onOpened: reset()
+    onClosed: {
+        scanTimer.stop()
+        scanning = false
+    }
 
     // ------------------------------------------------------------- step rail
     Row {
@@ -108,9 +139,9 @@ VoDialog {
 
         Repeater {
             model: [
-                Locale.t("add.step.source"),
-                Locale.t("add.step.choose"),
-                Locale.t("add.step.details")
+                VoLocale.t("add.step.source"),
+                VoLocale.t("add.step.choose"),
+                VoLocale.t("add.step.details")
             ]
 
             delegate: Row {
@@ -129,7 +160,7 @@ VoDialog {
 
                     Text {
                         anchors.centerIn: parent
-                        text: Locale.num(index + 1)
+                        text: VoLocale.num(index + 1)
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.micro
                         font.weight: Theme.type.weightSemibold
@@ -174,7 +205,7 @@ VoDialog {
 
             onDropped: function (drop) {
                 if (!drop.urls || drop.urls.length !== 1) {
-                    dialog.notify(Locale.t("add.dropRejected"), "error")
+                    dialog.notify(VoLocale.t("add.dropRejected"), "error")
                     return
                 }
                 var path = VoUtil.toLocalPath(drop.urls[0])
@@ -204,7 +235,7 @@ VoDialog {
                     }
 
                     Text {
-                        text: Locale.t("add.dropTitle")
+                        text: VoLocale.t("add.dropTitle")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.body
                         font.weight: Theme.type.weightSemibold
@@ -213,7 +244,7 @@ VoDialog {
                     }
 
                     Text {
-                        text: Locale.t("add.dropHint")
+                        text: VoLocale.t("add.dropHint")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textSecondary
@@ -223,51 +254,57 @@ VoDialog {
             }
         }
 
-        RowLayout {
+        // Equal-width columns with explicit widths. A RowLayout with two
+        // fillWidth columns whose children bind width to parent collapsed the
+        // first column to zero width under Qt 6.12 in LTR.
+        Row {
+            id: sourceActions
             width: parent.width
             spacing: Theme.space.md
 
+            readonly property real columnWidth: (width - spacing) / 2
+
             Column {
-                Layout.fillWidth: true
+                width: sourceActions.columnWidth
                 spacing: Theme.space.xs
 
                 VoButton {
                     width: parent.width
                     iconName: "file"
-                    text: Locale.t("add.pickExe")
+                    text: VoLocale.t("add.pickExe")
                     onClicked: exeDialog.open()
                 }
 
                 Text {
                     width: parent.width
-                    text: Locale.t("add.pickExeHint")
+                    text: VoLocale.t("add.pickExeHint")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textTertiary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             Column {
-                Layout.fillWidth: true
+                width: sourceActions.columnWidth
                 spacing: Theme.space.xs
 
                 VoButton {
                     width: parent.width
                     iconName: "folder"
-                    text: Locale.t("add.pickFolder")
+                    text: VoLocale.t("add.pickFolder")
                     onClicked: folderDialog.open()
                 }
 
                 Text {
                     width: parent.width
-                    text: Locale.t("add.pickFolderHint")
+                    text: VoLocale.t("add.pickFolderHint")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textTertiary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
         }
@@ -279,7 +316,7 @@ VoDialog {
             Item { Layout.fillWidth: true }
 
             VoButton {
-                text: Locale.t("action.cancel")
+                text: VoLocale.t("action.cancel")
                 onClicked: dialog.close()
             }
         }
@@ -293,12 +330,12 @@ VoDialog {
 
         Text {
             width: parent.width
-            text: Locale.t("add.executable")
+            text: VoLocale.t("add.executable")
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.weightSemibold
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Text {
@@ -308,7 +345,7 @@ VoDialog {
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             color: Theme.color.textTertiary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Rectangle {
@@ -342,11 +379,11 @@ VoDialog {
 
                 Text {
                     Layout.fillWidth: true
-                    text: Locale.t("add.scanning")
+                    text: VoLocale.t("add.scanning")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
         }
@@ -354,23 +391,23 @@ VoDialog {
         Text {
             width: parent.width
             visible: !dialog.scanning && dialog.candidates.length === 0
-            text: Locale.t("add.noCandidates")
+            text: VoLocale.t("add.noCandidates")
             wrapMode: Text.WordWrap
             font.family: Theme.type.family
             font.pixelSize: Theme.type.body
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Text {
             width: parent.width
             visible: !dialog.scanning && dialog.candidates.length > 0
-            text: Locale.t("add.candidates")
+            text: VoLocale.t("add.candidates")
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.weightSemibold
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Column {
@@ -386,16 +423,26 @@ VoDialog {
                     width: parent.width
                     height: 44
                     radius: Theme.radius.sm
+                    activeFocusOnTab: true
                     color: dialog.selectedExecutable === modelData
                            ? Theme.color.accentSoft
                            : (candidateHover.hovered ? Theme.color.surfaceHover
                                                      : Theme.color.inset)
-                    border.width: 1
+                    border.width: candidate.activeFocus ? 2 : 1
                     border.color: dialog.selectedExecutable === modelData
                                   ? Theme.color.accent
-                                  : Theme.color.borderSubtle
+                                  : (candidate.activeFocus ? Theme.color.focus
+                                                           : Theme.color.borderSubtle)
 
                     HoverHandler { id: candidateHover }
+
+                    Keys.onPressed: function (event) {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                || event.key === Qt.Key_Space) {
+                            dialog.selectCandidate(modelData)
+                            event.accepted = true
+                        }
+                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -416,7 +463,7 @@ VoDialog {
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.caption
                             color: Theme.color.textPrimary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         VoIcon {
@@ -429,7 +476,10 @@ VoDialog {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: dialog.selectedExecutable = modelData
+                        onClicked: {
+                            candidate.forceActiveFocus()
+                            dialog.selectCandidate(modelData)
+                        }
                     }
 
                     Accessible.role: Accessible.RadioButton
@@ -444,28 +494,27 @@ VoDialog {
             spacing: Theme.space.sm
 
             VoButton {
-                text: Locale.t("action.back")
+                text: VoLocale.t("action.back")
                 onClicked: dialog.step = 0
             }
 
             VoButton {
-                visible: dialog.candidates.length > 0
-                text: Locale.t("add.pickExe")
+                text: VoLocale.t("add.pickExe")
                 onClicked: exeDialog.open()
             }
 
             Item { Layout.fillWidth: true }
 
             VoButton {
-                text: Locale.t("action.cancel")
+                text: VoLocale.t("action.cancel")
                 onClicked: dialog.close()
             }
 
             VoButton {
                 variant: "primary"
-                text: Locale.t("action.next")
+                text: VoLocale.t("action.next")
                 enabled: dialog.selectedExecutable !== ""
-                onClicked: dialog.step = 2
+                onClicked: dialog.goToDetails()
             }
         }
     }
@@ -479,8 +528,9 @@ VoDialog {
         VoTextField {
             id: nameField
             width: parent.width
-            label: Locale.t("add.name")
-            placeholder: Locale.t("add.namePlaceholder")
+            label: VoLocale.t("add.name")
+            placeholder: VoLocale.t("add.namePlaceholder")
+            onEdited: dialog.nameAuto = false
             onAccepted: {
                 if (dialog.canCommit)
                     dialog.commit()
@@ -489,7 +539,7 @@ VoDialog {
 
         VoInfoRow {
             width: parent.width
-            label: Locale.t("add.executable")
+            label: VoLocale.t("add.executable")
             value: dialog.selectedExecutable
             labelWidth: 110
         }
@@ -517,12 +567,12 @@ VoDialog {
                 Text {
                     id: duplicateText
                     Layout.fillWidth: true
-                    text: Locale.t("add.duplicate")
+                    text: VoLocale.t("add.duplicate")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
         }
@@ -532,21 +582,21 @@ VoDialog {
             spacing: Theme.space.sm
 
             VoButton {
-                text: Locale.t("action.back")
+                text: VoLocale.t("action.back")
                 onClicked: dialog.step = dialog.candidates.length > 0 ? 1 : 0
             }
 
             Item { Layout.fillWidth: true }
 
             VoButton {
-                text: Locale.t("action.cancel")
+                text: VoLocale.t("action.cancel")
                 onClicked: dialog.close()
             }
 
             VoButton {
                 variant: "primary"
-                text: dialog.duplicateName !== "" ? Locale.t("action.save")
-                                                  : Locale.t("action.addGame")
+                text: dialog.duplicateName !== "" ? VoLocale.t("action.save")
+                                                  : VoLocale.t("action.addGame")
                 enabled: dialog.canCommit
                 onClicked: dialog.commit()
             }
@@ -566,21 +616,21 @@ VoDialog {
             dialog.candidates = gameModel.suggestExecutables(dialog.selectedFolder)
             dialog.scanning = false
             if (dialog.candidates.length === 0)
-                dialog.notify(Locale.t("add.noCandidates"), "error")
+                dialog.notify(VoLocale.t("add.noCandidates"), "error")
         }
     }
 
     FileDialog {
         id: exeDialog
-        title: Locale.t("add.pickExe")
+        title: VoLocale.t("add.pickExe")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Windows executable (*.exe)", "All files (*)"]
+        nameFilters: [VoLocale.t("add.filterExe"), VoLocale.t("add.filterAll")]
         onAccepted: dialog.chooseExecutable(VoUtil.toLocalPath(selectedFile))
     }
 
     FolderDialog {
         id: folderDialog
-        title: Locale.t("add.pickFolder")
+        title: VoLocale.t("add.pickFolder")
         onAccepted: dialog.startFolderScan(VoUtil.toLocalPath(selectedFolder))
     }
 }

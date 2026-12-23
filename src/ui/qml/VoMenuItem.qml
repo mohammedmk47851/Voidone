@@ -21,7 +21,7 @@ MenuItem {
         color: item.enabled
                ? (item.highlighted ? Theme.color.textPrimary : Theme.color.textSecondary)
                : Theme.color.textTertiary
-        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: VoLocale.rtl ? Text.AlignRight : Text.AlignLeft
     }
 
     background: Rectangle {

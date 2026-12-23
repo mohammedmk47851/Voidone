@@ -17,6 +17,7 @@ Item {
     property bool hidden: false
     property int playCount: 0
     property double lastPlayed: 0
+    property bool current: false
 
     signal selected()
     signal launchRequested()
@@ -29,6 +30,7 @@ Item {
 
     implicitWidth: 640
     implicitHeight: 64
+    activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
     Accessible.name: gameName
     Accessible.description: platform
@@ -38,11 +40,22 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radius.sm
-        color: row.hovered ? Theme.color.surfaceHover : "transparent"
+        color: row.hovered || row.current || row.activeFocus ? Theme.color.surfaceHover
+                                                              : "transparent"
 
         Behavior on color {
             ColorAnimation { duration: Theme.motion.fast }
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: Theme.radius.sm
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.color.focus
+        visible: row.current || row.activeFocus
     }
 
     MouseArea {
@@ -96,7 +109,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: -2
                 visible: row.hidden
-                text: Locale.t("card.hidden")
+                text: VoLocale.t("card.hidden")
                 tone: "warning"
             }
         }
@@ -115,7 +128,7 @@ Item {
                 font.pixelSize: Theme.type.body
                 font.weight: Theme.type.weightSemibold
                 color: Theme.color.textPrimary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
 
             Text {
@@ -126,7 +139,7 @@ Item {
                 font.family: Theme.type.family
                 font.pixelSize: Theme.type.caption
                 color: Theme.color.textSecondary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
         }
 
@@ -134,34 +147,30 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredWidth: 140
             text: row.lastPlayed > 0
-                  ? Locale.t("card.lastPlayed", VoUtil.relativeTime(row.lastPlayed))
-                  : Locale.t("card.neverPlayed")
+                  ? VoLocale.t("card.lastPlayed", VoUtil.relativeTime(row.lastPlayed))
+                  : VoLocale.t("card.neverPlayed")
             elide: Text.ElideRight
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             color: Theme.color.textSecondary
         }
 
-        // Fixed-width action cluster: buttons fade in on hover without moving
-        // the metadata column.
+        // Fixed-width action cluster: always reachable by mouse, touch and
+        // keyboard without moving the metadata column.
         Row {
             Layout.alignment: Qt.AlignVCenter
             spacing: Theme.space.xs
 
             VoIconButton {
                 iconName: row.favorite ? "star-filled" : "star"
-                tooltip: Locale.t("card.favorite")
-                enabled: row.hovered || row.favorite
-                opacity: enabled ? 1.0 : 0.0
+                tooltip: VoLocale.t("card.favorite")
                 onClicked: row.favoriteToggled()
             }
 
             VoIconButton {
                 iconName: "more"
-                tooltip: Locale.t("card.more")
-                enabled: row.hovered
-                opacity: enabled ? 1.0 : 0.0
+                tooltip: VoLocale.t("card.more")
                 onClicked: gameMenu.popup()
             }
 
@@ -169,7 +178,7 @@ Item {
                 variant: "primary"
                 size: "sm"
                 iconName: "play-dark"
-                text: Locale.t("card.play")
+                text: VoLocale.t("card.play")
                 onClicked: row.launchRequested()
             }
         }

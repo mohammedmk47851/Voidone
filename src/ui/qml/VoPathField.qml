@@ -34,7 +34,7 @@ Item {
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.weightSemibold
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Item {
@@ -43,7 +43,11 @@ Item {
 
             VoTextField {
                 id: input
-                width: parent.width - browse.width - Theme.space.sm
+                anchors.left: parent.left
+                anchors.right: browse.left
+                anchors.rightMargin: Theme.space.sm
+                anchors.verticalCenter: parent.verticalCenter
+                accessibleName: field.label
                 placeholder: field.placeholder
                 text: field.path
                 onEdited: field.pathEdited(text)
@@ -51,9 +55,9 @@ Item {
 
             VoButton {
                 id: browse
-                anchors.top: parent.top
                 anchors.right: parent.right
-                text: Locale.t("action.browse")
+                anchors.verticalCenter: parent.verticalCenter
+                text: VoLocale.t("action.browse")
                 onClicked: dialog.open()
             }
         }
@@ -66,7 +70,7 @@ Item {
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             wrapMode: Text.WordWrap
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
     }
 

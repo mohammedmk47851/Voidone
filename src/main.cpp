@@ -271,6 +271,12 @@ int main(int argc, char *argv[])
     qInfo() << "[Bootstrap] QT_PLUGIN_PATH:" << qEnvironmentVariable("QT_PLUGIN_PATH");
     qInfo() << "[Bootstrap] QML2_IMPORT_PATH:" << qEnvironmentVariable("QML2_IMPORT_PATH");
 
+    // The UI customizes button, switch, text field and scrollbar backgrounds
+    // and content items. Native styles (such as the Windows style) ignore
+    // those customizations, so pin the non-native Basic style before the
+    // application object is constructed.
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+
     QGuiApplication app(argc, argv);
 
     // AppDataLocation must exist before anything such as QLockFile uses it.

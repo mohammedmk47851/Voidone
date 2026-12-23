@@ -29,9 +29,9 @@ Item {
 
         var games = gameModel.recentGames(200)
         var groups = [
-            { "key": "today", "label": Locale.t("time.today") },
-            { "key": "thisWeek", "label": Locale.t("time.thisWeek") },
-            { "key": "earlier", "label": Locale.t("time.earlier") }
+            { "key": "today", "label": VoLocale.t("time.today") },
+            { "key": "thisWeek", "label": VoLocale.t("time.thisWeek") },
+            { "key": "earlier", "label": VoLocale.t("time.earlier") }
         ]
 
         var result = []
@@ -60,7 +60,7 @@ Item {
     }
 
     Connections {
-        target: Locale
+        target: VoLocale
         function onLanguageChanged() { page.refresh() }
     }
 
@@ -86,21 +86,21 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: Locale.t("activity.title")
+                    text: VoLocale.t("activity.title")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.display
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Text {
                     width: parent.width
-                    text: Locale.t("activity.subtitle")
+                    text: VoLocale.t("activity.subtitle")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.body
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
@@ -112,8 +112,8 @@ Item {
                 VoEmptyState {
                     anchors.centerIn: parent
                     iconName: "activity"
-                    title: Locale.t("activity.empty.title")
-                    body: Locale.t("activity.empty.body")
+                    title: VoLocale.t("activity.empty.title")
+                    body: VoLocale.t("activity.empty.body")
                 }
             }
 
@@ -145,10 +145,11 @@ Item {
                             font.pixelSize: Theme.type.caption
                             font.weight: Theme.type.weightSemibold
                             color: Theme.color.textTertiary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         VoGameRow {
+                            id: activityRow
                             visible: !entryItem.isHeader
                             width: parent.width
                             height: 64
@@ -163,6 +164,7 @@ Item {
                             playCount: entryItem.game.playCount !== undefined ? entryItem.game.playCount : 0
                             lastPlayed: entryItem.game.lastPlayed !== undefined ? entryItem.game.lastPlayed : 0
 
+                            onSelected: activityRow.forceActiveFocus()
                             onLaunchRequested: page.launchRequested(exePath, gameName)
                             onDetailsRequested: page.detailsRequested(gameId)
                             onFavoriteToggled: page.favoriteToggled(gameId, !favorite)

@@ -15,10 +15,14 @@ Item {
 
     property string busy: ""              // "" | "backup" | "restore"
     property string pendingRestore: ""
-    property string statusMessage: ""
-    property bool statusOk: true
+    property string failureAction: ""     // "" | "backup" | "restore"
     property string rollbackPath: ""
     property var backupList: []
+
+    readonly property bool dialogOpen: restoreConfirm.opened
+    readonly property string failureText: failureAction === "restore"
+                                          ? VoLocale.t("saves.restoreFailed")
+                                          : VoLocale.t("saves.failed")
 
     signal notify(string message, string kind)
 
@@ -33,14 +37,14 @@ Item {
     readonly property bool protectedNow: pathsReady && backupList.length > 0
 
     readonly property string statusLabel: protectedNow
-                                          ? Locale.t("saves.configured")
-                                          : (pathsReady ? Locale.t("home.noBackupYet")
-                                                        : Locale.t("saves.notConfigured"))
+                                          ? VoLocale.t("saves.configured")
+                                          : (pathsReady ? VoLocale.t("home.noBackupYet")
+                                                        : VoLocale.t("saves.notConfigured"))
     readonly property string statusTone: protectedNow ? "success"
                                                        : (pathsReady ? "warning" : "neutral")
     readonly property string lastBackupLabel: backupList.length > 0
                                               ? VoUtil.dateTime(backupList[0].created)
-                                              : Locale.t("common.never")
+                                              : VoLocale.t("common.never")
 
     function refresh() {
         if (!hasManager || backupDir === "") {
@@ -61,11 +65,11 @@ Item {
 
     function validate() {
         if (!pathsReady) {
-            notify(Locale.t("saves.pathsRequired"), "error")
+            notify(VoLocale.t("saves.pathsRequired"), "error")
             return false
         }
         if (VoUtil.overlap(saveDir, backupDir)) {
-            notify(Locale.t("saves.overlap"), "error")
+            notify(VoLocale.t("saves.overlap"), "error")
             return false
         }
         return true
@@ -74,7 +78,7 @@ Item {
     function startBackup() {
         if (!validate() || !hasManager)
             return
-        statusMessage = ""
+        failureAction = ""
         busy = "backup"
         deferTimer.action = "backup"
         deferTimer.restart()
@@ -82,12 +86,12 @@ Item {
 
     function restoreLatest() {
         if (!pathsReady) {
-            notify(Locale.t("saves.pathsRequired"), "error")
+            notify(VoLocale.t("saves.pathsRequired"), "error")
             return
         }
         var latest = hasManager ? saveBackupManager.latestBackupPath(backupDir) : ""
         if (latest === "") {
-            notify(Locale.t("saves.noBackups"), "error")
+            notify(VoLocale.t("saves.noBackups"), "error")
             return
         }
         requestRestore(latest)
@@ -97,7 +101,7 @@ Item {
         if (!validate() || !path || path === "")
             return
         if (VoUtil.overlap(path, saveDir)) {
-            notify(Locale.t("saves.overlap"), "error")
+            notify(VoLocale.t("saves.overlap"), "error")
             return
         }
         pendingRestore = path
@@ -108,23 +112,23 @@ Item {
         if (backupDir === "")
             return
         if (!VoUtil.openFolder(backupDir))
-            notify(Locale.t("saves.openFailed"), "error")
+            notify(VoLocale.t("saves.openFailed"), "error")
     }
 
     function openRollbackFolder() {
         if (rollbackPath === "")
             return
         if (!VoUtil.openFolder(rollbackPath))
-            notify(Locale.t("saves.openFailed"), "error")
+            notify(VoLocale.t("saves.openFailed"), "error")
     }
 
     function backupMeta(item) {
         var parts = []
         if (item.fileCount >= 0)
-            parts.push(Locale.t("saves.files", Locale.num(item.fileCount)))
+            parts.push(VoLocale.t("saves.files", VoLocale.num(item.fileCount)))
         if (item.sizeBytes >= 0)
             parts.push(VoUtil.formatBytes(item.sizeBytes))
-        return parts.length > 0 ? parts.join(" · ") : Locale.t("saves.sizeUnknown")
+        return parts.length > 0 ? parts.join(" · ") : VoLocale.t("saves.sizeUnknown")
     }
 
     Component.onCompleted: {
@@ -143,8 +147,9 @@ Item {
         function onBackupCompleted(success, message) {
             var action = page.busy
             page.busy = ""
-            page.statusOk = success
-            page.statusMessage = success ? "" : message
+            page.failureAction = success ? "" : (action === "restore" ? "restore" : "backup")
+            if (!success)
+                console.warn("Save protection failed:", action || "auto", message)
             page.refresh()
 
             // Background auto-saves must not raise a toast every interval.
@@ -152,12 +157,12 @@ Item {
                 return
 
             if (action === "restore")
-                page.notify(success ? Locale.t("saves.restored")
-                                    : Locale.t("saves.restoreFailed"),
+                page.notify(success ? VoLocale.t("saves.restored")
+                                    : VoLocale.t("saves.restoreFailed"),
                             success ? "success" : "error")
             else
-                page.notify(success ? Locale.t("saves.created")
-                                    : Locale.t("saves.failed"),
+                page.notify(success ? VoLocale.t("saves.created")
+                                    : VoLocale.t("saves.failed"),
                             success ? "success" : "error")
         }
 
@@ -193,22 +198,22 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: Locale.t("saves.title")
+                        text: VoLocale.t("saves.title")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.display
                         font.weight: Theme.type.weightSemibold
                         color: Theme.color.textPrimary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Text {
                         width: parent.width
-                        text: Locale.t("saves.subtitle")
+                        text: VoLocale.t("saves.subtitle")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.body
                         color: Theme.color.textSecondary
                         wrapMode: Text.WordWrap
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
                 }
 
@@ -220,7 +225,7 @@ Item {
 
                 VoButton {
                     Layout.alignment: Qt.AlignVCenter
-                    text: Locale.t("saves.restoreLatest")
+                    text: VoLocale.t("saves.restoreLatest")
                     enabled: !page.busyAny && page.pathsReady && page.backupList.length > 0
                     onClicked: page.restoreLatest()
                 }
@@ -228,8 +233,8 @@ Item {
                 VoButton {
                     Layout.alignment: Qt.AlignVCenter
                     variant: "primary"
-                    text: page.busyBackup ? Locale.t("saves.backingUp")
-                                          : Locale.t("saves.backupNow")
+                    text: page.busyBackup ? VoLocale.t("saves.backingUp")
+                                          : VoLocale.t("saves.backupNow")
                     enabled: !page.busyAny
                     onClicked: page.startBackup()
                 }
@@ -267,20 +272,20 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: page.busyRestore ? Locale.t("saves.restoring")
-                                               : Locale.t("saves.backingUp")
+                        text: page.busyRestore ? VoLocale.t("saves.restoring")
+                                               : VoLocale.t("saves.backingUp")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textPrimary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Text {
-                        text: Locale.t("saves.busyNote")
+                        text: VoLocale.t("saves.busyNote")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textSecondary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
                 }
             }
@@ -289,7 +294,7 @@ Item {
             Rectangle {
                 width: parent.width
                 height: failureText.implicitHeight + 2 * Theme.space.md
-                visible: !page.statusOk && page.statusMessage !== ""
+                visible: page.failureAction !== ""
                 radius: Theme.radius.sm
                 color: Theme.color.dangerSoft
                 border.width: 1
@@ -299,12 +304,12 @@ Item {
                     id: failureText
                     anchors.fill: parent
                     anchors.margins: Theme.space.md
-                    text: page.statusMessage
+                    text: page.failureText
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
@@ -324,7 +329,7 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("saves.statusLabel")
+                        label: VoLocale.t("saves.statusLabel")
                         value: page.statusLabel
                     }
 
@@ -336,7 +341,7 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("saves.lastBackup")
+                        label: VoLocale.t("saves.lastBackup")
                         value: page.lastBackupLabel
                     }
 
@@ -348,8 +353,8 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("saves.totalBackups")
-                        value: Locale.num(page.backupList.length)
+                        label: VoLocale.t("saves.totalBackups")
+                        value: VoLocale.num(page.backupList.length)
                     }
                 }
             }
@@ -378,17 +383,17 @@ Item {
                     Text {
                         id: rollbackText
                         Layout.fillWidth: true
-                        text: Locale.t("saves.rollbackKept", page.rollbackPath)
+                        text: VoLocale.t("saves.rollbackKept", page.rollbackPath)
                         wrapMode: Text.WordWrap
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textPrimary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     VoButton {
                         size: "sm"
-                        text: Locale.t("action.openFolder")
+                        text: VoLocale.t("action.openFolder")
                         onClicked: page.openRollbackFolder()
                     }
                 }
@@ -397,15 +402,15 @@ Item {
             // --------------------------------------------------------- folders
             VoSection {
                 width: parent.width
-                title: Locale.t("saves.folders")
-                description: Locale.t("saves.foldersHelp")
+                title: VoLocale.t("saves.folders")
+                description: VoLocale.t("saves.foldersHelp")
 
                 VoPathField {
                     width: parent.width
-                    label: Locale.t("saves.saveFolder")
+                    label: VoLocale.t("saves.saveFolder")
                     path: page.saveDir
                     placeholder: "C:\\Users\\you\\Documents\\My Games\\Saves"
-                    helper: Locale.t("saves.saveFolderHelp")
+                    helper: VoLocale.t("saves.saveFolderHelp")
                     onPathEdited: {
                         BackupSettings.setSaveDir(value)
                         page.applyConfiguration()
@@ -418,17 +423,19 @@ Item {
 
                 VoPathField {
                     width: parent.width
-                    label: Locale.t("saves.destination")
+                    label: VoLocale.t("saves.destination")
                     path: page.backupDir
                     placeholder: "D:\\VoidOneBackups"
-                    helper: Locale.t("saves.destinationHelp")
+                    helper: VoLocale.t("saves.destinationHelp")
                     onPathEdited: {
                         BackupSettings.setBackupDir(value)
                         page.applyConfiguration()
+                        page.refresh()
                     }
                     onPathChosen: {
                         BackupSettings.setBackupDir(value)
                         page.applyConfiguration()
+                        page.refresh()
                     }
                 }
 
@@ -439,7 +446,7 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     VoButton {
-                        text: Locale.t("saves.openDest")
+                        text: VoLocale.t("saves.openDest")
                         enabled: page.backupDir !== ""
                         onClicked: page.openBackupFolder()
                     }
@@ -449,21 +456,23 @@ Item {
             // -------------------------------------------------------- schedule
             VoSection {
                 width: parent.width
-                title: Locale.t("saves.schedule")
+                title: VoLocale.t("saves.schedule")
 
                 VoSwitch {
                     width: parent.width
                     checked: BackupSettings.autoSave
-                    label: Locale.t("saves.auto")
-                    description: Locale.t("saves.autoHelp")
+                    label: VoLocale.t("saves.auto")
+                    description: VoLocale.t("saves.autoHelp")
                     onToggled: {
                         if (checked && !page.pathsReady) {
-                            checked = false
-                            page.notify(Locale.t("saves.pathsRequired"), "error")
+                            checked = Qt.binding(function () { return BackupSettings.autoSave })
+                            page.notify(VoLocale.t("saves.pathsRequired"), "error")
                             return
                         }
                         BackupSettings.setAutoSave(checked)
                         page.applyConfiguration()
+                        // Restore the declarative binding after the user edit.
+                        checked = Qt.binding(function () { return BackupSettings.autoSave })
                     }
                 }
 
@@ -473,18 +482,18 @@ Item {
 
                     Text {
                         Layout.preferredWidth: 110
-                        text: Locale.t("saves.interval")
+                        text: VoLocale.t("saves.interval")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textSecondary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Repeater {
                         model: [5, 15, 30, 60, 120]
 
                         VoChip {
-                            text: Locale.t("saves.intervalMinutes", Locale.num(modelData))
+                            text: VoLocale.t("saves.intervalMinutes", VoLocale.num(modelData))
                             selected: BackupSettings.intervalMinutes === modelData
                             onClicked: {
                                 BackupSettings.setIntervalMinutes(modelData)
@@ -502,18 +511,18 @@ Item {
 
                     Text {
                         Layout.preferredWidth: 110
-                        text: Locale.t("saves.retention")
+                        text: VoLocale.t("saves.retention")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textSecondary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Repeater {
                         model: [5, 10, 20, 50]
 
                         VoChip {
-                            text: Locale.t("saves.retentionCount", Locale.num(modelData))
+                            text: VoLocale.t("saves.retentionCount", VoLocale.num(modelData))
                             selected: BackupSettings.maxBackups === modelData
                             onClicked: {
                                 BackupSettings.setMaxBackups(modelData)
@@ -527,19 +536,19 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: Locale.t("saves.retentionHelp")
+                    text: VoLocale.t("saves.retentionHelp")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textTertiary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             // ------------------------------------------------------------ list
             VoSection {
                 width: parent.width
-                title: Locale.t("saves.list")
+                title: VoLocale.t("saves.list")
 
                 RowLayout {
                     width: parent.width
@@ -547,17 +556,17 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: Locale.t("saves.retentionCount",
-                                       Locale.num(page.backupList.length))
+                        text: VoLocale.t("saves.retentionCount",
+                                       VoLocale.num(page.backupList.length))
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.caption
                         color: Theme.color.textTertiary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     VoIconButton {
                         iconName: "refresh"
-                        tooltip: Locale.t("saves.refresh")
+                        tooltip: VoLocale.t("saves.refresh")
                         onClicked: page.refresh()
                     }
                 }
@@ -565,12 +574,12 @@ Item {
                 Text {
                     width: parent.width
                     visible: page.backupList.length === 0
-                    text: Locale.t("saves.listEmpty")
+                    text: VoLocale.t("saves.listEmpty")
                     wrapMode: Text.WordWrap
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.body
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Column {
@@ -599,7 +608,7 @@ Item {
                                         font.pixelSize: Theme.type.body
                                         font.weight: Theme.type.weightSemibold
                                         color: Theme.color.textPrimary
-                                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                                        horizontalAlignment: Text.AlignLeft
                                     }
 
                                     Text {
@@ -608,19 +617,19 @@ Item {
                                         font.family: Theme.type.family
                                         font.pixelSize: Theme.type.caption
                                         color: Theme.color.textSecondary
-                                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                                        horizontalAlignment: Text.AlignLeft
                                     }
                                 }
 
                                 VoBadge {
                                     opacity: index === 0 ? 1.0 : 0.0
-                                    text: Locale.t("saves.latest")
+                                    text: VoLocale.t("saves.latest")
                                     tone: "accent"
                                 }
 
                                 VoButton {
                                     size: "sm"
-                                    text: Locale.t("action.restore")
+                                    text: VoLocale.t("action.restore")
                                     enabled: !page.busyAny
                                     onClicked: page.requestRestore(modelData.path)
                                 }
@@ -643,10 +652,10 @@ Item {
 
     VoConfirmDialog {
         id: restoreConfirm
-        title: Locale.t("saves.restoreTitle")
+        title: VoLocale.t("saves.restoreTitle")
         subtitle: page.pendingRestore !== "" ? VoUtil.baseName(page.pendingRestore) : ""
-        message: Locale.t("saves.restoreBody", page.saveDir)
-        confirmText: Locale.t("saves.restoreConfirm")
+        message: VoLocale.t("saves.restoreBody", page.saveDir)
+        confirmText: VoLocale.t("saves.restoreConfirm")
         destructive: true
         onConfirmed: {
             restoreConfirm.close()

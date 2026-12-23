@@ -53,7 +53,7 @@ Rectangle {
             font.family: Theme.type.family
             font.pixelSize: Theme.type.body
             color: Theme.color.textPrimary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         VoButton {
@@ -68,7 +68,7 @@ Rectangle {
         VoIconButton {
             Layout.alignment: Qt.AlignVCenter
             iconName: "close"
-            tooltip: Locale.t("toast.dismiss")
+            tooltip: VoLocale.t("toast.dismiss")
             boxSize: 28
             iconSize: 14
             onClicked: toast.dismissed()

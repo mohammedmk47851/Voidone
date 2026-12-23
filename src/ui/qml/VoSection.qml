@@ -34,7 +34,7 @@ Rectangle {
             font.pixelSize: Theme.type.subtitle
             font.weight: Theme.type.weightSemibold
             color: Theme.color.textPrimary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Text {
@@ -45,7 +45,7 @@ Rectangle {
             font.pixelSize: Theme.type.body
             color: Theme.color.textSecondary
             wrapMode: Text.WordWrap
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         Column {

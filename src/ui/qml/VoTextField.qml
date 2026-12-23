@@ -9,6 +9,7 @@ Item {
     id: field
 
     property string label: ""
+    property string accessibleName: ""
     property string placeholder: ""
     property string helper: ""
     property string error: ""
@@ -42,7 +43,7 @@ Item {
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.weightSemibold
             color: Theme.color.textSecondary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
 
         TextField {
@@ -58,10 +59,13 @@ Item {
             selectedTextColor: Theme.color.textOnAccent
             font.family: Theme.type.family
             font.pixelSize: Theme.type.body
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
             selectByMouse: true
             focusPolicy: Qt.StrongFocus
-            Accessible.name: field.label !== "" ? field.label : field.placeholder
+            Accessible.name: field.label !== ""
+                            ? field.label
+                            : (field.accessibleName !== "" ? field.accessibleName
+                                                           : field.placeholder)
 
             onTextEdited: field.edited()
             onAccepted: field.accepted()
@@ -91,7 +95,7 @@ Item {
             font.family: Theme.type.family
             font.pixelSize: Theme.type.caption
             wrapMode: Text.WordWrap
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment: Text.AlignLeft
         }
     }
 }

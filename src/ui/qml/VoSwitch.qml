@@ -43,7 +43,7 @@ Switch {
             radius: 9
             y: 3
             x: control.checked ? parent.width - width - 3 : 3
-            color: control.checked ? Theme.color.onAccent : Theme.color.textSecondary
+            color: control.checked ? Theme.color.textOnAccent : Theme.color.textSecondary
 
             Behavior on x {
                 NumberAnimation {
@@ -64,28 +64,39 @@ Switch {
         }
     }
 
-    contentItem: Column {
-        spacing: Theme.space.xxs
+    contentItem: Item {
+        implicitWidth: labelColumn.implicitWidth
+                       + (control.indicator ? control.indicator.width + control.spacing : 0)
+        implicitHeight: labelColumn.implicitHeight
 
-        Text {
-            text: control.label
-            visible: text !== ""
-            font.family: Theme.type.family
-            font.pixelSize: Theme.type.body
-            font.weight: Theme.type.weightSemibold
-            color: Theme.color.textPrimary
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
-        }
+        Column {
+            id: labelColumn
+            x: control.mirrored ? 0
+                                : (control.indicator ? control.indicator.width + control.spacing : 0)
+            width: parent.width - (control.indicator ? control.indicator.width + control.spacing : 0)
+            spacing: Theme.space.xxs
 
-        Text {
-            text: control.description
-            visible: text !== ""
-            width: parent.width
-            font.family: Theme.type.family
-            font.pixelSize: Theme.type.caption
-            color: Theme.color.textSecondary
-            wrapMode: Text.WordWrap
-            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+            Text {
+                width: parent.width
+                text: control.label
+                visible: text !== ""
+                font.family: Theme.type.family
+                font.pixelSize: Theme.type.body
+                font.weight: Theme.type.weightSemibold
+                color: Theme.color.textPrimary
+                horizontalAlignment: Text.AlignLeft
+            }
+
+            Text {
+                width: parent.width
+                text: control.description
+                visible: text !== ""
+                font.family: Theme.type.family
+                font.pixelSize: Theme.type.caption
+                color: Theme.color.textSecondary
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignLeft
+            }
         }
     }
 }

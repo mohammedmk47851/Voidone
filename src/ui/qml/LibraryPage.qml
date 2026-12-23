@@ -33,13 +33,13 @@ Item {
     readonly property string emptyIcon: noGamesAtAll ? "library"
                                                    : (hiddenView ? "shield" : "search")
     readonly property string emptyTitle: noGamesAtAll
-                                         ? Locale.t("library.empty.title")
-                                         : (hiddenView ? Locale.t("library.noHidden.title")
-                                                       : Locale.t("library.noResults.title"))
+                                         ? VoLocale.t("library.empty.title")
+                                         : (hiddenView ? VoLocale.t("library.noHidden.title")
+                                                       : VoLocale.t("library.noResults.title"))
     readonly property string emptyBody: noGamesAtAll
-                                        ? Locale.t("library.empty.body")
-                                        : (hiddenView ? Locale.t("library.noHidden.body")
-                                                      : Locale.t("library.noResults.body"))
+                                        ? VoLocale.t("library.empty.body")
+                                        : (hiddenView ? VoLocale.t("library.noHidden.body")
+                                                      : VoLocale.t("library.noResults.body"))
 
     function focusSearch() {
         searchField.forceFocus()
@@ -77,27 +77,27 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: Locale.t("library.title")
+                    text: VoLocale.t("library.title")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.display
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    text: Locale.t("library.subtitle")
+                    text: VoLocale.t("library.subtitle")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.body
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             VoBadge {
                 visible: page.totalCount > 0
-                text: Locale.t("library.count", Locale.num(page.totalCount))
+                text: VoLocale.t("library.count", VoLocale.num(page.totalCount))
                 tone: "neutral"
             }
         }
@@ -117,7 +117,7 @@ Item {
                 id: searchField
                 Layout.fillWidth: true
                 Layout.minimumWidth: 180
-                placeholder: Locale.t("library.searchPlaceholder")
+                placeholder: VoLocale.t("library.searchPlaceholder")
                 text: page.hasModel ? gameModel.searchText : ""
                 onEdited: {
                     if (page.hasModel)
@@ -135,10 +135,10 @@ Item {
                 readonly property string sortLabel: {
                     var mode = page.hasModel ? gameModel.sortMode : "name"
                     if (mode === "recent")
-                        return Locale.t("library.sort.recent")
+                        return VoLocale.t("library.sort.recent")
                     if (mode === "added")
-                        return Locale.t("library.sort.added")
-                    return Locale.t("library.sort.name")
+                        return VoLocale.t("library.sort.added")
+                    return VoLocale.t("library.sort.name")
                 }
 
                 text: sortLabel
@@ -149,24 +149,24 @@ Item {
                     id: sortMenu
                     width: 190
                     y: sortButton.height + 4
-                    x: Locale.rtl ? sortButton.width - width : 0
+                    x: VoLocale.rtl ? sortButton.width - width : 0
 
                     VoMenuItem {
-                        text: Locale.t("library.sort.name")
+                        text: VoLocale.t("library.sort.name")
                         onTriggered: {
                             if (page.hasModel)
                                 gameModel.sortMode = "name"
                         }
                     }
                     VoMenuItem {
-                        text: Locale.t("library.sort.recent")
+                        text: VoLocale.t("library.sort.recent")
                         onTriggered: {
                             if (page.hasModel)
                                 gameModel.sortMode = "recent"
                         }
                     }
                     VoMenuItem {
-                        text: Locale.t("library.sort.added")
+                        text: VoLocale.t("library.sort.added")
                         onTriggered: {
                             if (page.hasModel)
                                 gameModel.sortMode = "added"
@@ -179,7 +179,7 @@ Item {
                 toggle: true
                 selected: page.viewMode === "grid"
                 iconName: "grid"
-                tooltip: Locale.t("library.view.grid")
+                tooltip: VoLocale.t("library.view.grid")
                 onClicked: page.viewMode = "grid"
             }
 
@@ -187,7 +187,7 @@ Item {
                 toggle: true
                 selected: page.viewMode === "list"
                 iconName: "list"
-                tooltip: Locale.t("library.view.list")
+                tooltip: VoLocale.t("library.view.list")
                 onClicked: page.viewMode = "list"
             }
         }
@@ -198,31 +198,31 @@ Item {
             spacing: Theme.space.sm
 
             VoChip {
-                text: Locale.t("library.filter.all")
+                text: VoLocale.t("library.filter.all")
                 selected: page.filterMode === "all"
                 onClicked: page.setFilter("all")
             }
 
             VoChip {
-                text: Locale.t("library.filter.favorites")
+                text: VoLocale.t("library.filter.favorites")
                 selected: page.filterMode === "favorites"
                 onClicked: page.setFilter("favorites")
             }
 
             VoChip {
-                text: Locale.t("library.filter.steam")
+                text: VoLocale.t("library.filter.steam")
                 selected: page.filterMode === "steam"
                 onClicked: page.setFilter("steam")
             }
 
             VoChip {
-                text: Locale.t("library.filter.custom")
+                text: VoLocale.t("library.filter.custom")
                 selected: page.filterMode === "custom"
                 onClicked: page.setFilter("custom")
             }
 
             VoChip {
-                text: Locale.t("library.filter.hidden")
+                text: VoLocale.t("library.filter.hidden")
                 selected: page.hiddenView
                 onClicked: page.setFilter("hidden")
             }
@@ -231,12 +231,12 @@ Item {
 
             Text {
                 text: page.filtering
-                      ? Locale.t("library.results", Locale.num(page.shownCount))
-                      : Locale.t("library.count", Locale.num(page.shownCount))
+                      ? VoLocale.t("library.results", VoLocale.num(page.shownCount))
+                      : VoLocale.t("library.count", VoLocale.num(page.shownCount))
                 font.family: Theme.type.family
                 font.pixelSize: Theme.type.caption
                 color: Theme.color.textTertiary
-                horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
         }
 
@@ -263,12 +263,12 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: Locale.t("library.hiddenNotice")
+                    text: VoLocale.t("library.hiddenNotice")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.caption
                     color: Theme.color.textPrimary
                     elide: Text.ElideRight
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
         }
@@ -296,25 +296,25 @@ Item {
                     visible: page.noGamesAtAll
                     variant: "primary"
                     iconName: "add-dark"
-                    text: Locale.t("action.addGame")
+                    text: VoLocale.t("action.addGame")
                     onClicked: page.addGameRequested()
                 }
 
                 VoButton {
                     visible: page.noGamesAtAll
-                    text: Locale.t("action.scanSteam")
+                    text: VoLocale.t("action.scanSteam")
                     onClicked: page.scanRequested()
                 }
 
                 VoButton {
                     visible: !page.noGamesAtAll && !page.hiddenView && !page.filtering
-                    text: Locale.t("library.showHidden")
+                    text: VoLocale.t("library.showHidden")
                     onClicked: page.setFilter("hidden")
                 }
 
                 VoButton {
                     visible: !page.noGamesAtAll && (page.hiddenView || page.filtering)
-                    text: Locale.t("library.clearFilters")
+                    text: VoLocale.t("library.clearFilters")
                     onClicked: page.clearFilters()
                 }
             }
@@ -329,8 +329,9 @@ Item {
             anchors.fill: parent
             clip: true
             focus: true
+            activeFocusOnTab: true
             cellWidth: 196
-            cellHeight: 300
+            cellHeight: 312
             currentIndex: 0
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: VoScrollBar {}
@@ -343,7 +344,7 @@ Item {
 
             delegate: VoGameTile {
                 width: 180
-                height: 288
+                height: 300
                 current: GridView.isCurrentItem
 
                 gameId: model.id
@@ -395,6 +396,7 @@ Item {
             anchors.fill: parent
             clip: true
             focus: true
+            activeFocusOnTab: true
             spacing: Theme.space.xxs
             currentIndex: 0
             boundsBehavior: Flickable.StopAtBounds
@@ -409,6 +411,7 @@ Item {
             delegate: VoGameRow {
                 width: listView.width
                 height: 64
+                current: ListView.isCurrentItem
 
                 gameId: model.id
                 gameName: model.name

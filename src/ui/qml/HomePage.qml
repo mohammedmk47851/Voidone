@@ -61,6 +61,11 @@ Item {
         function onBackupCompleted(success, message) { page.refresh() }
     }
 
+    Connections {
+        target: VoLocale
+        function onLanguageChanged() { page.refresh() }
+    }
+
     Flickable {
         id: flick
         anchors.fill: parent
@@ -87,31 +92,31 @@ Item {
                     spacing: Theme.space.xs
 
                     Text {
-                        text: Locale.t("nav.home")
+                        text: VoLocale.t("nav.home")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.display
                         font.weight: Theme.type.weightSemibold
                         color: Theme.color.textPrimary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Text {
-                        text: Locale.t("app.tagline")
+                        text: VoLocale.t("app.tagline")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.body
                         color: Theme.color.textSecondary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
                 }
 
                 VoButton {
-                    text: Locale.t("action.addGame")
+                    text: VoLocale.t("action.addGame")
                     variant: "primary"
                     onClicked: page.addGameRequested()
                 }
 
                 VoButton {
-                    text: Locale.t("action.scanSteam")
+                    text: VoLocale.t("action.scanSteam")
                     onClicked: page.scanRequested()
                 }
             }
@@ -145,7 +150,7 @@ Item {
                         spacing: Theme.space.sm
 
                         Text {
-                            text: Locale.t("home.continue").toUpperCase()
+                            text: VoLocale.t("home.continue").toUpperCase()
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.micro
                             font.weight: Theme.type.weightSemibold
@@ -161,19 +166,19 @@ Item {
                             font.pixelSize: Theme.type.title
                             font.weight: Theme.type.weightSemibold
                             color: Theme.color.textPrimary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         Text {
                             Layout.fillWidth: true
                             text: page.hasRecent
-                                  ? Locale.t("card.lastPlayed",
+                                  ? VoLocale.t("card.lastPlayed",
                                              VoUtil.relativeTime(page.recentGames[0].lastPlayed))
                                   : ""
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.caption
                             color: Theme.color.textSecondary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         RowLayout {
@@ -183,13 +188,13 @@ Item {
                             VoButton {
                                 variant: "primary"
                                 iconName: "play-dark"
-                                text: Locale.t("action.play")
+                                text: VoLocale.t("action.play")
                                 onClicked: page.launchRequested(page.recentGames[0].exePath,
                                                                 page.recentGames[0].name)
                             }
 
                             VoButton {
-                                text: Locale.t("action.details")
+                                text: VoLocale.t("action.details")
                                 onClicked: page.detailsRequested(page.recentGames[0].id)
                             }
 
@@ -215,24 +220,24 @@ Item {
                     spacing: Theme.space.md
 
                     Text {
-                        text: Locale.t("home.onboarding.title")
+                        text: VoLocale.t("home.onboarding.title")
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.display
                         font.weight: Theme.type.weightSemibold
                         color: Theme.color.textPrimary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     Text {
                         Layout.fillWidth: true
                         Layout.maximumWidth: 560
-                        text: Locale.t("home.onboarding.body")
+                        text: VoLocale.t("home.onboarding.body")
                         wrapMode: Text.WordWrap
                         lineHeight: Theme.type.lineBody
                         font.family: Theme.type.family
                         font.pixelSize: Theme.type.body
                         color: Theme.color.textSecondary
-                        horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: Text.AlignLeft
                     }
 
                     RowLayout {
@@ -241,12 +246,12 @@ Item {
 
                         VoButton {
                             variant: "primary"
-                            text: Locale.t("home.addFirst")
+                            text: VoLocale.t("home.addFirst")
                             onClicked: page.addGameRequested()
                         }
 
                         VoButton {
-                            text: Locale.t("action.scanSteam")
+                            text: VoLocale.t("action.scanSteam")
                             onClicked: page.scanRequested()
                         }
 
@@ -273,8 +278,8 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("home.stat.games")
-                        value: Locale.num(page.totalGames)
+                        label: VoLocale.t("home.stat.games")
+                        value: VoLocale.num(page.totalGames)
                     }
 
                     Rectangle {
@@ -285,8 +290,8 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("home.stat.favorites")
-                        value: Locale.num(page.favoriteGames)
+                        label: VoLocale.t("home.stat.favorites")
+                        value: VoLocale.num(page.favoriteGames)
                     }
 
                     Rectangle {
@@ -297,11 +302,11 @@ Item {
 
                     VoStat {
                         Layout.fillWidth: true
-                        label: Locale.t("home.stat.lastBackup")
+                        label: VoLocale.t("home.stat.lastBackup")
                         value: page.lastBackupLabel !== ""
                                ? page.lastBackupLabel
-                               : (page.backupConfigured ? Locale.t("home.noBackupYet")
-                                                        : Locale.t("common.notConfigured"))
+                               : (page.backupConfigured ? VoLocale.t("home.noBackupYet")
+                                                        : VoLocale.t("common.notConfigured"))
                     }
                 }
             }
@@ -313,22 +318,22 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: Locale.t("home.recent")
+                    text: VoLocale.t("home.recent")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.subtitle
                     font.weight: Theme.type.weightSemibold
                     color: Theme.color.textPrimary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Text {
                     width: parent.width
                     visible: !page.hasRecent
-                    text: Locale.t("home.recentEmpty")
+                    text: VoLocale.t("home.recentEmpty")
                     font.family: Theme.type.family
                     font.pixelSize: Theme.type.body
                     color: Theme.color.textSecondary
-                    horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
 
                 Row {
@@ -339,6 +344,7 @@ Item {
                         model: page.recentGames
 
                         delegate: VoGameTile {
+                            id: recentTile
                             gameId: modelData.id
                             gameName: modelData.name
                             exePath: modelData.exePath
@@ -349,6 +355,7 @@ Item {
                             playCount: modelData.playCount
                             lastPlayed: modelData.lastPlayed
 
+                            onSelected: recentTile.forceActiveFocus()
                             onLaunchRequested: page.launchRequested(exePath, gameName)
                             onDetailsRequested: page.detailsRequested(gameId)
                             onFavoriteToggled: page.favoriteToggled(gameId, !favorite)
@@ -386,29 +393,29 @@ Item {
                         spacing: Theme.space.xxs
 
                         Text {
-                            text: Locale.t("home.protection")
+                            text: VoLocale.t("home.protection")
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.subtitle
                             font.weight: Theme.type.weightSemibold
                             color: Theme.color.textPrimary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
 
                         Text {
                             text: page.backupConfigured
                                   ? (page.lastBackupLabel !== ""
-                                     ? Locale.t("saves.lastBackup") + " · " + page.lastBackupLabel
-                                     : Locale.t("home.protectionEmpty"))
-                                  : Locale.t("common.notConfigured")
+                                     ? VoLocale.t("saves.lastBackup") + " · " + page.lastBackupLabel
+                                     : VoLocale.t("home.protectionEmpty"))
+                                  : VoLocale.t("common.notConfigured")
                             font.family: Theme.type.family
                             font.pixelSize: Theme.type.caption
                             color: Theme.color.textSecondary
-                            horizontalAlignment: Locale.rtl ? Text.AlignRight : Text.AlignLeft
+                            horizontalAlignment: Text.AlignLeft
                         }
                     }
 
                     VoButton {
-                        text: Locale.t("home.openSaves")
+                        text: VoLocale.t("home.openSaves")
                         onClicked: page.openSavesRequested()
                     }
                 }
