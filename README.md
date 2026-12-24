@@ -1,6 +1,5 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/VoidOne-App/VoidOne/main/.github/assets/banner.png" alt="VoidOne Banner" width="100%" />
 
 # 🌌 VoidOne
 
@@ -12,10 +11,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/VoidOne-App/VoidOne/actions/workflows/c.cpp.yml"><img src="https://github.com/VoidOne-App/VoidOne/actions/workflows/c.cpp.yml/badge.svg" alt="CI/CD" /></a>
-  <a href="https://img.shields.io/github/v/release/VoidOne-App/VoidOne?include_prereleases&label=latest%20release"><img src="https://img.shields.io/github/v/release/VoidOne-App/VoidOne?include_prereleases&label=latest%20release" alt="Latest Release" /></a>
-  <a href="https://github.com/VoidOne-App/VoidOne/stargazers"><img src="https://img.shields.io/github/stars/VoidOne-App/VoidOne?style=flat" alt="GitHub Stars" /></a>
-  <a href="https://github.com/VoidOne-App/VoidOne/blob/main/LICENSE"><img src="https://img.shields.io/github/license/VoidOne-App/VoidOne" alt="VoidOne Community License" /></a>
+  <a href="https://github.com/mohammedmk47851/Voidone/actions/workflows/c.cpp.yml"><img src="https://github.com/mohammedmk47851/Voidone/actions/workflows/c.cpp.yml/badge.svg" alt="CI/CD" /></a>
+  <a href="https://img.shields.io/github/v/release/mohammedmk47851/Voidone?include_prereleases&label=latest%20release"><img src="https://img.shields.io/github/v/release/mohammedmk47851/Voidone?include_prereleases&label=latest%20release" alt="Latest Release" /></a>
+  <a href="https://github.com/mohammedmk47851/Voidone/stargazers"><img src="https://img.shields.io/github/stars/mohammedmk47851/Voidone?style=flat" alt="GitHub Stars" /></a>
+  <a href="https://github.com/mohammedmk47851/Voidone/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mohammedmk47851/Voidone" alt="VoidOne Community License" /></a>
 </p>
 
 <p>
@@ -202,7 +201,7 @@ See [`docs/release/windows.md`](docs/release/windows.md) for the release checkli
 The supported path is CMake presets.
 
 ```bash
-git clone https://github.com/VoidOne-App/VoidOne.git
+git clone https://github.com/mohammedmk47851/Voidone.git
 cd VoidOne
 cmake --preset dev
 cmake --build --preset dev
@@ -262,6 +261,6 @@ VoidOne is distributed under the **VoidOne Community License v1.0**. See [`LICEN
 
 ♾️ Free & Source-Available · 🚫 No Ads · 🔒 Privacy First · 🧠 Optional AI · 💬 Community Discord
 
-[⭐ Star VoidOne](https://github.com/VoidOne-App/VoidOne) · [📦 Releases](https://github.com/VoidOne-App/VoidOne/releases) · [🐛 Issues](https://github.com/VoidOne-App/VoidOne/issues) · [💬 Discord](https://discord.gg/KPWfGvf9VW) · [🤝 Contributing](https://github.com/VoidOne-App/VoidOne/blob/main/CONTRIBUTING.md)
+[⭐ Star VoidOne](https://github.com/mohammedmk47851/Voidone) · [📦 Releases](https://github.com/mohammedmk47851/Voidone/releases) · [🐛 Issues](https://github.com/mohammedmk47851/Voidone/issues) · [💬 Discord](https://discord.gg/KPWfGvf9VW) · [🤝 Contributing](https://github.com/mohammedmk47851/Voidone/blob/main/CONTRIBUTING.md)
 
 </div>

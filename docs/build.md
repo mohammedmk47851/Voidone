@@ -34,7 +34,7 @@ macOS is not currently part of the primary build/test/release pipeline.
 ## 2. Clone
 
 ```bash
-git clone https://github.com/VoidOne-App/VoidOne.git
+git clone https://github.com/mohammedmk47851/Voidone.git
 cd VoidOne
 ```
 

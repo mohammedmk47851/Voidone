@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug — this helps VoidOne get better for everyone.
-        Before submitting, please search [existing issues](https://github.com/VoidOne-App/VoidOne/issues) to avoid duplicates.
+        Before submitting, please search [existing issues](https://github.com/mohammedmk47851/Voidone/issues) to avoid duplicates.
 
   - type: input
     id: version

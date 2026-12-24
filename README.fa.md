@@ -1,6 +1,5 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/VoidOne-App/VoidOne/main/.github/assets/banner.png" alt="VoidOne Banner" width="100%" />
 
 # 🌌 VoidOne
 
@@ -168,7 +167,7 @@ Windows در حال حاضر پلتفرم اصلی Build، Test و Release اس�
 مسیر پیشنهادی استفاده از CMake Presetها است:
 
 ```bash
-git clone https://github.com/VoidOne-App/VoidOne.git
+git clone https://github.com/mohammedmk47851/Voidone.git
 cd VoidOne
 cmake --preset dev
 cmake --build --preset dev
